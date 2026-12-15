@@ -37,6 +37,16 @@ try{
   const bytes=await readFile(demo.file)
   const model={...await inspectModel(bytes,JSON.parse(await readFile(demo.parts))),name:'pocket.glb'}
   await page.goto(url)
+  const transportCodes = await page.evaluate(async () => {
+    const { createAgentRequest } = await import('/transport.mjs')
+    const request = createAgentRequest('test', new AbortController().signal)
+    const codes = []
+    for (const url of ['https://example.invalid/agent/state', '/agent/../boot.json']) {
+      try { await request(url) } catch (error) { codes.push(error.code) }
+    }
+    return codes
+  })
+  assert.deepEqual(transportCodes, ['INVALID_SESSION_URL', 'INVALID_SESSION_URL'])
   await page.locator('[data-piece="Glass@1"]').waitFor()
   assert.ok(await page.locator('#agent').isHidden())
   await shot('assembled')

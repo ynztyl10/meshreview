@@ -1,3 +1,4 @@
+import { failure } from './errors.mjs'
 // Fingerprint resources by content, not their glTF array indices or BIN offsets.
 const encoder = new TextEncoder()
 export async function hash(value) {
@@ -11,7 +12,7 @@ export const canonical = obj => JSON.stringify(obj, (_, value) =>
 
 const natural = i => Number.isSafeInteger(i) && i >= 0
 function ref(list, index, kind) {
-  if (!natural(index) || !list?.[index]) throw new Error('GLB 引用不存在 · ' + kind)
+  if (!natural(index) || !list?.[index]) throw failure('GLB_REFERENCE', kind)
   return list[index]
 }
 const sizes = {5120:1, 5121:1, 5122:2, 5123:2, 5125:4, 5126:4}
@@ -24,7 +25,7 @@ const readers = {5120:'getInt8',5121:'getUint8',5122:'getInt16',5123:'getUint16'
 function checkBounds(data, {min, max, componentType}) {
   if (min === undefined && max === undefined) return
   const valid = v => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite)
-  if (!valid(min) || !valid(max)) throw new Error('GLB 顶点边界需要三维 min 和 max')
+  if (!valid(min) || !valid(max)) throw failure('GLB_BOUNDS_INVALID')
   const view = new DataView(data.buffer, data.byteOffset, data.byteLength)
   const size = sizes[componentType], read = readers[componentType]
   // Bounds are stored before normalization, including for quantized vertices.
@@ -37,7 +38,7 @@ function checkBounds(data, {min, max, componentType}) {
     }
     const lower = componentType === 5126 ? Math.fround(min[axis]) : min[axis]
     const upper = componentType === 5126 ? Math.fround(max[axis]) : max[axis]
-    if (low !== lower || high !== upper) throw new Error('GLB 顶点边界与实际坐标不符')
+    if (low !== lower || high !== upper) throw failure('GLB_BOUNDS_MISMATCH')
   }
 }
 
@@ -80,7 +81,7 @@ function inspectValues(data, {componentType, type}) {
   const view = new DataView(data.buffer, data.byteOffset, data.byteLength)
   if (componentType === 5126) {
     for (let i=0; i<data.length; i+=4) {
-      if (!Number.isFinite(view.getFloat32(i,true))) throw new Error('GLB 顶点坐标或属性含非有限值')
+      if (!Number.isFinite(view.getFloat32(i,true))) throw failure('GLB_NONFINITE')
     }
   } else if (type === 'SCALAR' && indexTypes.includes(componentType)) {
     const size = sizes[componentType]
@@ -97,12 +98,12 @@ async function resources(g, bin) {
   const views = (g.bufferViews ?? []).map(v => {
     const offset = v.byteOffset ?? 0
     if (v.buffer !== 0 || !natural(offset) || !natural(v.byteLength) || !v.byteLength ||
-      offset + v.byteLength > bin.byteLength) throw new Error('GLB 缓冲区越界')
+      offset + v.byteLength > bin.byteLength) throw failure('GLB_BUFFER_RANGE')
     return bin.subarray(offset, offset + v.byteLength)
   })
   const attrs = [], indexMaxima = []
   for (const a of g.accessors ?? []) {
-    if (a.sparse) throw new Error('请展开稀疏访问器后再载入')
+    if (a.sparse) throw failure('GLB_SPARSE')
     const src = ref(views,a.bufferView,'bufferView')
     const {type, componentType, count} = a
     const componentSize = sizes[componentType]
@@ -112,7 +113,7 @@ async function resources(g, bin) {
     if (!natural(componentType) || !natural(size) || !natural(count) || !count || !natural(start) ||
       start % componentSize || byteOffset % componentSize || (byteStride !== undefined && (stride % 4 || stride > 252)) ||
       !natural(stride) || stride < size || start + (count-1)*stride + size > src.length) {
-      throw new Error('GLB 访问器越界、未对齐或类型无效')
+      throw failure('GLB_ACCESSOR')
     }
     // Ignore unrelated attributes in interleaved buffers.
     let data = src.subarray(start, start + count*size)
@@ -121,7 +122,7 @@ async function resources(g, bin) {
       // Reject a clipped final row or an attribute that crosses the row boundary.
       const withinRow = start % stride
       if (withinRow + size > stride || start - withinRow + count * stride > src.length) {
-        throw new Error('交错顶点布局无法载入，请使用完整的数据行或重新导出为非交错布局')
+        throw failure('GLB_STRIDE')
       }
       data = new Uint8Array(count*size)
       for (let i=0, offset=start; i<count; i++,offset+=stride) data.set(src.subarray(offset,offset+size), i*size)
@@ -153,24 +154,24 @@ export async function fingerprintParts(g, bin, tree, parts) {
     g.extensionsRequired?.includes('KHR_mesh_quantization')
   const checked = new Set(), signatures = new Map(), meshes = []
   for (const mesh of g.meshes ?? []) {
-    if (!mesh.primitives.length) throw new Error('GLB 网格没有图元')
+    if (!mesh.primitives.length) throw failure('GLB_EMPTY_MESH')
     const geometry=[], material=[]
     for (const p of mesh.primitives) {
       const mode = p.mode ?? 4
-      if (![4,5,6].includes(mode)) throw new Error('仅支持三角形网格')
+      if (![4,5,6].includes(mode)) throw failure('GLB_PRIMITIVE_ONLY')
       const pos = ref(attrs,p.attributes?.POSITION,'POSITION')
       const indices = p.indices === undefined ? null : ref(attrs,p.indices,'indices')
       const validPosition = pos.componentType === 5126 ? !pos.normalized :
         quantized && [5120,5121,5122,5123].includes(pos.componentType)
       if (pos.type !== 'VEC3' || !validPosition || (indices && (indices.type !== 'SCALAR' ||
-        indices.normalized || !indexTypes.includes(indices.componentType)))) throw new Error('顶点或索引类型无效')
+        indices.normalized || !indexTypes.includes(indices.componentType)))) throw failure('GLB_ATTRIBUTE_TYPE')
       const count = indices?.count ?? pos.count
-      if (count < 3 || (mode === 4 && count % 3)) throw new Error('三角网格不完整')
+      if (count < 3 || (mode === 4 && count % 3)) throw failure('GLB_INCOMPLETE_TRIANGLES')
       if (indices) {
         // WebGL 2 reserves the largest representable value for primitive restart.
         const restart = 2 ** (8 * sizes[indices.componentType]) - 1
         const max = indexMaxima[p.indices]
-        if (max >= pos.count || max === restart) throw new Error('三角面索引越界')
+        if (max >= pos.count || max === restart) throw failure('GLB_INDEX_RANGE')
       }
       const position = p.attributes.POSITION
       if (!checked.has(position)) {
@@ -183,7 +184,7 @@ export async function fingerprintParts(g, bin, tree, parts) {
       const streams = []
       for (const [k,i] of Object.entries(p.attributes)) {
         const accessor=ref(attrs,i,k)
-        if (accessor.count!==pos.count) throw new Error('顶点属性数量不一致')
+        if (accessor.count!==pos.count) throw failure('GLB_ATTRIBUTE_COUNT')
         const key = i + ':' + p.indices
         if (!signatures.has(key)) {
           if (indices) rows ??= usedVertices(indices.data,indices.componentType,pos.count)
@@ -224,7 +225,7 @@ const ambiguous = part => part && !(part.uniqueRoot ?? part.stable)
 
 export async function compareModels(before, after, allowedIds = []) {
   if (!Array.isArray(allowedIds) || !allowedIds.every(id => typeof id === 'string' && id.trim())) {
-    throw new Error('允许修改的零件必须以 ID 数组提供')
+    throw failure('INVALID_SCOPE')
   }
   const old = new Map(before.parts.map(p=>[p.id,p]))
   const next = new Map(after.parts.map(p=>[p.id,p]))

@@ -10,16 +10,18 @@ const base=pkg.name+'-'+pkg.version
 const core=[
   'package.json','package-lock.json','LICENSE','THIRD_PARTY.md',
   'bin/meshreview.mjs','bin/runtime.mjs','bin/session.mjs','bin/handoff.mjs',
-  'bin/mcp.mjs','bin/bridge.mjs','docs/mcp.md',
+  'bin/diagnostics.mjs','bin/mcp.mjs','bin/bridge.mjs','docs/mcp.md',
+  'src/errors.mjs','src/en.mjs','src/zh.mjs','src/revision.mjs',
   'src/heatmap.mjs','src/heat-render.mjs','src/heat-worker.mjs',
   'src/archive.mjs','src/demo.mjs','src/diff.mjs','src/layout.mjs','src/model.mjs',
   'src/review.mjs','src/server.mjs','src/viewer.mjs','src/visibility.mjs',
   'web/app.mjs','web/index.html','web/style.css','web/icons.mjs','web/storage.mjs',
+  'web/dialog.mjs','web/compare.mjs','web/transport.mjs','web/language.mjs',
   'web/heat.mjs','web/agent.mjs',
   'examples/pocket/parts.json','examples/pocket/pocket.glb','examples/pocket/generate.mjs'
 ]
 const skill=['SKILL.md','agents/openai.yaml'].map(name=>'skills/meshreview/'+name)
-const tests=['agent','archive','bridge','demo','diff','handoff','heatmap','layout','mcp','model','review','server','visibility']
+const tests=['agent','errors','archive','bridge','demo','diff','handoff','heatmap','layout','mcp','model','review','server','visibility']
   .map(name=>'test/'+name+'.test.mjs')
 const source=[...core,...skill,...tests,'test/browser.mjs','test/browser-agent.mjs','.gitignore','.gitattributes','AGENTS.md',
   'CONTRIBUTING.md','README.md','README.en.md','docs/compare.png','docs/parts.png','docs/heatmap.png',

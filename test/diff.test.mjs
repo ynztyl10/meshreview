@@ -37,10 +37,13 @@ test('position bounds must match the decoded values at float32 precision', async
   })
   const low = [0,0,0], high = [.1,1,0]
   await bounded(low,high)
-  for (const invalid of [null, undefined, [0,0], ['0',0,0], [0,0,1], [-1,0,0]]) {
-    await assert.rejects(bounded(invalid,high), /顶点边界/)
+  for (const invalid of [null, undefined, [0,0], ['0',0,0]]) {
+    await assert.rejects(bounded(invalid,high), { code: 'GLB_BOUNDS_INVALID' })
   }
-  await assert.rejects(bounded(low,[.2,1,0]), /顶点边界/)
+  for (const invalid of [[0,0,1], [-1,0,0]]) {
+    await assert.rejects(bounded(invalid,high), { code: 'GLB_BOUNDS_MISMATCH' })
+  }
+  await assert.rejects(bounded(low,[.2,1,0]), { code: 'GLB_BOUNDS_MISMATCH' })
 })
 
 test('quantized bounds use raw signed values and ignore interleaved padding', async () => {
@@ -51,7 +54,7 @@ test('quantized bounds use raw signed values and ignore interleaved padding', as
     bin.set(new Uint8Array(new Int16Array([-1,-2,-3,99, 4,5,6,99, 0,0,0,99]).buffer))
   })
   await quantized([-1,-2,-3])
-  await assert.rejects(quantized([-1,-2,-3.1]), /顶点边界/)
+  await assert.rejects(quantized([-1,-2,-3.1]), { code: 'GLB_BOUNDS_MISMATCH' })
 })
 
 // Two pieces share interleaved position and color streams, but normally draw
@@ -99,7 +102,7 @@ test('position validation reads offset and stride, ignoring interleaved padding'
     bin.writeFloatLE(z,44)
   })
   await inspectModel(interleaved(0))
-  await assert.rejects(inspectModel(interleaved(-Infinity)), /顶点坐标/)
+  await assert.rejects(inspectModel(interleaved(-Infinity)), { code: 'GLB_NONFINITE' })
 })
 
 test('interleaved positions must fit the complete rows read by GLTFLoader', async () => {
@@ -109,26 +112,26 @@ test('interleaved positions must fit the complete rows read by GLTFLoader', asyn
   })
   await rows(0, 48)
   await rows(20, 64) // start in the second row, after four bytes of padding
-  await assert.rejects(rows(0, 44), /交错/)
-  await assert.rejects(rows(8, 56), /交错/)
+  await assert.rejects(rows(0, 44), { code: 'GLB_STRIDE' })
+  await assert.rejects(rows(8, 56), { code: 'GLB_STRIDE' })
 })
 
 test('positions must be aligned VEC3 floats or use mesh quantization', async () => {
-  await assert.rejects(inspect(g => { g.accessors[0].normalized = true }), /顶点/)
-  await assert.rejects(inspect(g => { g.accessors[0].componentType = 5122 }), /顶点/)
+  await assert.rejects(inspect(g => { g.accessors[0].normalized = true }), { code: 'GLB_ATTRIBUTE_TYPE' })
+  await assert.rejects(inspect(g => { g.accessors[0].componentType = 5122 }), { code: 'GLB_ATTRIBUTE_TYPE' })
   await assert.rejects(inspect(g => {
     g.extensionsUsed = ['KHR_mesh_quantization']
     g.accessors[0].componentType = 5125
-  }), /顶点/)
+  }), { code: 'GLB_ATTRIBUTE_TYPE' })
   await assert.rejects(inspect(g => {
     g.accessors[0].byteOffset = 1
     g.bufferViews[0].byteLength = 40
-  }), /访问器/)
+  }), { code: 'GLB_ACCESSOR' })
 })
 
 test('index validation uses unsigned values, accessor offsets and per-primitive vertex counts', async () => {
-  await assert.rejects(inspect((g,bin) => { bin[74] = 3 }), /索引越界/)
-  await assert.rejects(inspect(g => { g.accessors[2].normalized = true }), /索引类型/)
+  await assert.rejects(inspect((g,bin) => { bin[74] = 3 }), { code: 'GLB_INDEX_RANGE' })
+  await assert.rejects(inspect(g => { g.accessors[2].normalized = true }), { code: 'GLB_ATTRIBUTE_TYPE' })
   const shared = last => inspect((g,bin) => {
     g.bufferViews[0].byteLength = 48
     g.accessors[0].count = 4
@@ -141,8 +144,8 @@ test('index validation uses unsigned values, accessor offsets and per-primitive 
     bin.writeUInt32LE(last,60)
   })
   await shared(2)
-  await assert.rejects(shared(3), /索引越界/)
-  await assert.rejects(shared(0x80000000), /索引越界/)
+  await assert.rejects(shared(3), { code: 'GLB_INDEX_RANGE' })
+  await assert.rejects(shared(0x80000000), { code: 'GLB_INDEX_RANGE' })
 })
 
 test('quantized triangle strips and fans allow four elements but never fewer than three', async () => {
@@ -160,10 +163,10 @@ test('quantized triangle strips and fans allow four elements but never fewer tha
     } else delete p.indices
   })
   for (const indexed of [true,false]) {
-    await assert.rejects(primitive(4,4,indexed), /三角网格不完整/)
+    await assert.rejects(primitive(4,4,indexed), { code: 'GLB_INCOMPLETE_TRIANGLES' })
     for (const mode of [5,6]) {
       await primitive(mode,4,indexed)
-      await assert.rejects(primitive(mode,2,indexed), /三角网格不完整/)
+      await assert.rejects(primitive(mode,2,indexed), { code: 'GLB_INCOMPLETE_TRIANGLES' })
     }
   }
 })
@@ -233,7 +236,7 @@ test('a numerical alias cannot silently follow a different node', async () => {
   const diff = await compareModels(before,after,['left','right'])
   assert(!diff.ok)
   assert.deepEqual(diff.uncertain,['left','right'])
-  await assert.rejects(compareModels(before,after,'left'),/数组/)
+  await assert.rejects(compareModels(before,after,'left'), { code: 'INVALID_SCOPE' })
 })
 
 test('anonymous bindings survive pin removal and label changes only on identical GLB bytes', async () => {

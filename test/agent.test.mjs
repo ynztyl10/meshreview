@@ -28,7 +28,8 @@ test('CLI rejects duplicate options before processing inputs, including aliases 
   ]){
     const result=run(process.cwd(),1,'diff',demo.file,demo.file,...args)
     assert.equal(result.ok,false)
-    assert.match(result.error,new RegExp('重复.*--'+name))
+    assert.equal(result.code,'DUPLICATE_OPTION')
+    assert.deepEqual(result.args,[name])
   }
 })
 
@@ -54,8 +55,12 @@ test('doctor and help work before installing any dependency',async t=>{
   t.after(()=>rm(cwd,{recursive:true,force:true}))
   // Run the relocated bin with its project package.json but no node_modules.
   await mkdir(join(cwd,'bin'))
-  for(const file of ['meshreview.mjs','runtime.mjs','session.mjs']){
+  for(const file of ['meshreview.mjs','runtime.mjs','session.mjs','diagnostics.mjs']){
     await copyFile(new URL('../bin/'+file,import.meta.url),join(cwd,'bin',file))
+  }
+  await mkdir(join(cwd,'src'))
+  for (const file of ['errors.mjs','en.mjs','zh.mjs']) {
+    await copyFile(new URL('../src/'+file,import.meta.url),join(cwd,'src',file))
   }
   await copyFile(new URL('../package.json',import.meta.url),join(cwd,'package.json'))
   const command=arg=>spawnSync(process.execPath,['bin/meshreview.mjs',arg],{cwd,encoding:'utf8'})

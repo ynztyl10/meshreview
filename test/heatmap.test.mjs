@@ -263,8 +263,8 @@ test('BVH distances match exhaustive Three.js triangle queries in both direction
 test('bad positions and face references cannot be reported as unchanged', () => {
   const broken = new PlaneGeometry(2, 2)
   broken.index.setX(2, 42)
-  assert.throws(() => packSurface([mesh('test', broken)]), /索引越界/)
+  assert.throws(() => packSurface([mesh('test', broken)]), { code: 'SURFACE_INDEX' })
   broken.index.setX(2, 1)
   broken.attributes.position.setX(1, NaN)
-  assert.throws(() => packSurface([mesh('test', broken)]), /坐标无效/)
+  assert.throws(() => packSurface([mesh('test', broken)]), { code: 'SURFACE_POSITION' })
 })

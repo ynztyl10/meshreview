@@ -54,7 +54,7 @@ test('SHA-256 covers each attachment and document even when the ZIP CRC is recom
   for (const key of Object.keys(files)) {
     const changed = Buffer.concat([files[key], Buffer.from(' ')])
     const zip = rawPack({ ...files, [key]: changed, 'checksums.json': checks })
-    await assert.rejects(importZip(zip, model), /SHA-256/)
+    await assert.rejects(importZip(zip, model), { code: 'ZIP_CHECKSUM' })
   }
   await assert.rejects(importZip(rawPack(files), model))
   const partial = { ...files }
@@ -63,7 +63,7 @@ test('SHA-256 covers each attachment and document even when the ZIP CRC is recom
     manifest(partial), manifest({ ...files, '../other.png': png }),
     Buffer.from(checks.toString().replace(issue.image, issue.reference)), Buffer.from('null')
   ]) {
-    await assert.rejects(importZip(rawPack({ ...files, 'checksums.json': invalid }), model), /SHA-256/)
+    await assert.rejects(importZip(rawPack({ ...files, 'checksums.json': invalid }), model), { code: 'ZIP_CHECKSUM' })
   }
 })
 
@@ -78,18 +78,18 @@ test('zero issues and a screenshot without reference also round-trip', async () 
 })
 
 test('reject version mismatch, contradictory instructions and undeclared attachments', async () => {
-  await assert.rejects(importZip(pack(files), { ...model, modelSha256: 'b'.repeat(64) }), /不匹配/)
-  await assert.rejects(importZip(pack({ ...files, 'README.md': Buffer.from('different') }), model), /README/)
+  await assert.rejects(importZip(pack(files), { ...model, modelSha256: 'b'.repeat(64) }), { code: 'REVIEW_MISMATCH' })
+  await assert.rejects(importZip(pack({ ...files, 'README.md': Buffer.from('different') }), model), { code: 'ZIP_README' })
   const extra = createIssue({ note: 'another', selectedId: 'cube', view })
-  await assert.rejects(importZip(pack({ ...files, [extra.image]: png }), model), /附件/)
+  await assert.rejects(importZip(pack({ ...files, [extra.image]: png }), model), { code: 'ZIP_ATTACHMENTS' })
   for (const name of ['README.md', 'review.json', issue.image, issue.reference]) {
     const partial = { ...files }
     delete partial[name]
     await assert.rejects(importZip(pack(partial), model))
   }
-  await assert.rejects(exportZip(review, new Map()), /缺失/)
+  await assert.rejects(exportZip(review, new Map()), { code: 'ATTACHMENT_SIZE' })
   for (const path of ['../x.png', '/x.png', 'images/../x.png', 'cube.glb', 'x\\y.png']) {
-    await assert.rejects(importZip(pack({ ...files, [path]: png }), model), /路径/)
+    await assert.rejects(importZip(pack({ ...files, [path]: png }), model), { code: 'ZIP_PATH' })
   }
 })
 
@@ -112,7 +112,7 @@ test('reject compression, truncation, bad offsets, hostile sizes, extra bytes an
   for (const p of [18, 22, directory + 20, directory + 24]) forged.writeUInt32LE(0xffffffff, p)
   await assert.rejects(importZip(new Blob([forged]), model))
   const many = Object.fromEntries(Array.from({ length: 401 }, (_, i) => [String(i), png]))
-  await assert.rejects(importZip(pack({ ...files, ...many }), model), /结构/)
+  await assert.rejects(importZip(pack({ ...files, ...many }), model), { code: 'INVALID_ZIP' })
 })
 
 test('duplicate paths cannot overwrite another entry', async () => {
@@ -121,7 +121,7 @@ test('duplicate paths cannot overwrite another entry', async () => {
   for (const p of [data.indexOf(other.image), data.lastIndexOf(other.image)]) {
     data.write(issue.image, p, 'ascii')
   }
-  await assert.rejects(importZip(new Blob([data]), model), /重复/)
+  await assert.rejects(importZip(new Blob([data]), model), { code: 'ZIP_DUPLICATE' })
 })
 
 test('reject forged image headers, missing IEND and corrupt IDAT even with a correct ZIP CRC', async () => {
@@ -129,18 +129,21 @@ test('reject forged image headers, missing IEND and corrupt IDAT even with a cor
   oversized.writeUInt32BE(8193, 16)
   const corrupt = Buffer.from(png)
   corrupt[42] ^= 1
-  for (const image of [Buffer.from('invalid'), oversized, corrupt, png.subarray(0, -12)]) {
-    await assert.rejects(exportZip(review, new Map(images).set(issue.image, new Blob([image]))), /PNG/)
-    await assert.rejects(importZip(pack({ ...files, [issue.reference]: image }), model), /PNG/)
+  for (const [image, code] of [
+    [Buffer.from('invalid'), 'PNG_HEADER'], [oversized, 'PNG_DIMENSIONS'],
+    [corrupt, 'PNG_CRC'], [png.subarray(0, -12), 'PNG_TRUNCATED']
+  ]) {
+    await assert.rejects(exportZip(review, new Map(images).set(issue.image, new Blob([image]))), { code })
+    await assert.rejects(importZip(pack({ ...files, [issue.reference]: image }), model), { code })
   }
 })
 
 test('limits apply before processing attachments', async () => {
   const tooMany = Array.from({ length: 201 }, () => createIssue({ note: 'x', selectedId: 'cube', view }))
-  await assert.rejects(exportZip(buildReview(model, tooMany), new Map()), /200/)
+  await assert.rejects(exportZip(buildReview(model, tooMany), new Map()), { code: 'ISSUE_LIMIT' })
   const large = new Blob([new Uint8Array(1024 * 1024)])
   const oversized = new Blob(Array(17).fill(large))
-  await assert.rejects(exportZip(review, new Map(images).set(issue.image, oversized)), /16 MiB/)
+  await assert.rejects(exportZip(review, new Map(images).set(issue.image, oversized)), { code: 'ATTACHMENT_SIZE' })
   const archive = new Blob(Array(129).fill(large))
-  await assert.rejects(importZip(archive, model), /128 MiB/)
+  await assert.rejects(importZip(archive, model), { code: 'ZIP_INPUT' })
 })

@@ -1,3 +1,4 @@
+import { failure } from './errors.mjs'
 import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -13,13 +14,14 @@ export const demo = {file:path.join(sample,'pocket.glb'), parts:path.join(sample
 
 function regular(file) {
   const stat = fs.statSync(file)
-  if (!stat.isFile()) throw Error('需要文件，不能指定目录')
+  if (!stat.isFile()) throw failure('FILE_REQUIRED')
   return fs.realpathSync(file)
 }
 export function createServer({file,parts,agent}={}) {
   const assets = new Map()
   const set=(url,src)=>assets.set(url,Buffer.isBuffer(src)?src:regular(src))
-  for(const name of ['index.html','app.mjs','style.css','storage.mjs','icons.mjs','heat.mjs','agent.mjs']){
+  for(const name of ['index.html','app.mjs','style.css','storage.mjs','icons.mjs','heat.mjs','agent.mjs',
+    'dialog.mjs','compare.mjs','transport.mjs','language.mjs']){
     set(name==='index.html'?'/':'/'+name,path.join(root,'web',name))
   }
   for(const name of fs.readdirSync(path.join(root,'src'))){

@@ -1,3 +1,4 @@
+import { failure } from './errors.mjs'
 // Only this boundary needs Three.js objects. Transfer fresh arrays to the worker,
 // never the loader's shared buffers. mesh.matrix excludes all inspection offsets.
 export function packSurface(meshes) {
@@ -5,7 +6,7 @@ export function packSurface(meshes) {
     const { id } = mesh.userData
     const { attributes: { position }, index } = mesh.geometry
     const count = index?.count ?? position.count
-    if (!count || count % 3) throw new Error('三角网格不完整 · ' + id)
+    if (!count || count % 3) throw failure('SURFACE_INCOMPLETE', id)
     const positions = new Float64Array(position.count * 3)
     const point = mesh.position.clone()
     // Defer translation until both versions are available. Adding a large
@@ -16,13 +17,13 @@ export function packSurface(meshes) {
       point.fromBufferAttribute(position, i).applyMatrix4(linear).toArray(positions, i * 3)
       if (!Number.isFinite(point.x + translation[0]) || !Number.isFinite(point.y + translation[1]) ||
           !Number.isFinite(point.z + translation[2])) {
-        throw new Error('顶点坐标无效 · ' + id)
+        throw failure('SURFACE_POSITION', id)
       }
     }
     const indices = index ? new Uint32Array(count) : null
     if (index) for (let i = 0; i < count; i++) {
       const vertex = index.getX(i)
-      if (!Number.isInteger(vertex) || vertex < 0 || vertex >= position.count) throw new Error('三角面索引越界 · ' + id)
+      if (!Number.isInteger(vertex) || vertex < 0 || vertex >= position.count) throw failure('SURFACE_INDEX', id)
       indices[i] = vertex
     }
     return { id, positions, indices, translation }
@@ -156,7 +157,7 @@ function sample(source, target, output) {
         visited[i] = 1
       }
       values[i] = distance(p[3 * i], p[3 * i + 1], p[3 * i + 2], translation)
-      if (!Number.isFinite(values[i])) throw new Error('表面距离超出可计算范围')
+      if (!Number.isFinite(values[i])) throw failure('SURFACE_OVERFLOW')
       max = Math.max(max, values[i])
     }
   }

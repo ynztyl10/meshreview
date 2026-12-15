@@ -64,7 +64,7 @@ test('normal server has no bridge, MCP requires its own token and same origin', 
   assert.equal((await fetch(local+'agent/state')).status, 404)
   assert.equal((await fetch(local+'agent/issues', {method:'POST', body:zip})).status, 405)
   assert.match((await fetch(local)).headers.get('content-security-policy'), /worker-src 'self'/)
-  for (const asset of ['heat.mjs','agent.mjs','src/heat-worker.mjs']) {
+  for (const asset of ['heat.mjs','agent.mjs','compare.mjs','dialog.mjs','transport.mjs','language.mjs','src/errors.mjs','src/heat-worker.mjs']) {
     assert.match((await fetch(local+asset)).headers.get('content-type'), /javascript/)
   }
 
@@ -76,12 +76,14 @@ test('normal server has no bridge, MCP requires its own token and same origin', 
   assert.equal((await fetch(url+'agent/issues', {method:'POST', headers, body:zip})).status, 403)
   assert.equal((await post(zip, {Origin:other.url.slice(0,-1)})).status, 403)
   assert.equal((await post(zip, {'Sec-Fetch-Site':'same-site'})).status, 403)
-  assert.equal((await post(zip, {'Content-Type':'text/plain'})).status, 415)
+  const unsupported = await post(zip, {'Content-Type':'text/plain'})
+  assert.equal(unsupported.status, 415)
+  assert.equal((await unsupported.json()).code, 'ZIP_REQUIRED')
   assert.equal((await get('/agent/issues')).status, 404)
   assert.equal((await get('/bin/bridge.mjs')).status, 404)
   assert.deepEqual((await call('list_issues')).data.issues, [])
   assert.equal((await call('open_workbench')).data.canPublish, false)
-  await assert.rejects(call('unknown'), /未知工具/)
+  await assert.rejects(call('unknown'), { code: 'UNKNOWN_TOOL' })
 })
 
 test('a stale confirmation cannot replace a newer batch or discard unseen agent replies', async t => {
@@ -121,9 +123,9 @@ test('a reply arriving during ZIP upload prevents the pending withdrawal', {time
 test('invalid session options fail before opening a workbench', async t => {
   const parts = join(await temporary(t), 'parts.json')
   await writeFile(parts, 'null')
-  await assert.rejects(createReviewSession({parts}), /模型和清单路径/)
-  await assert.rejects(createReviewSession({file:demo.file, parts}), /JSON 对象/)
-  await assert.rejects(createReviewSession({root:''}), /--root/)
+  await assert.rejects(createReviewSession({parts}), { code: 'INVALID_MODEL_PATH' })
+  await assert.rejects(createReviewSession({file:demo.file, parts}), { code: 'INVALID_MANIFEST' })
+  await assert.rejects(createReviewSession({root:''}), { code: 'INVALID_ROOT' })
 })
 
 test('opening a model without a manifest stays read-only even with a revision root', async t => {
@@ -138,8 +140,8 @@ test('opening a model without a manifest stays read-only even with a revision ro
   const {submission} = await send(await pack((await readBase(file)).model,[locked]))
   const id = locked.id
   await call('reply_issue',{id,submission,text:'仅检视'})
-  await assert.rejects(call('publish_revision',{id,submission,file:'blue.glb'}), /只读/)
-  await assert.rejects(createReviewSession({root:file}), /目录/)
+  await assert.rejects(call('publish_revision',{id,submission,file:'blue.glb'}), { code: 'ISSUE_READ_ONLY' })
+  await assert.rejects(createReviewSession({root:file}), { code: 'INVALID_ROOT' })
   await assert.rejects(createReviewSession({file:join(root,'missing.glb')}), {code:'ENOENT'})
 })
 
@@ -153,14 +155,14 @@ test('only verified ZIP replaces the batch, state excludes notes and images, rep
   assert.deepEqual(first.ids, [lens.id, ring.id, locked.id])
   const id = lens.id
   assert.equal((await call('get_issue',{id})).images, undefined)
-  await assert.rejects(call('get_issue',{id, images:'yes'}), /布尔值/)
+  await assert.rejects(call('get_issue',{id, images:'yes'}), { code: 'INVALID_IMAGES_FLAG' })
   const result = await call('get_issue',{id, images:true})
   assert.equal(result.images.length, 2)
   assert.deepEqual(Buffer.from(result.images[0].data,'base64'), png)
   result.data.issue.allowedIds.push('Ring@1')
   assert.deepEqual((await call('get_issue',{id})).data.issue.allowedIds, ['Glass@1'])
-  await assert.rejects(call('publish_revision',{id, submission, file:'blue.glb'}), /--root/)
-  await assert.rejects(call('reply_issue',{id, submission, text:' '}), /4000/)
+  await assert.rejects(call('publish_revision',{id, submission, file:'blue.glb'}), { code: 'ROOT_REQUIRED' })
+  await assert.rejects(call('reply_issue',{id, submission, text:' '}), { code: 'INVALID_REPLY' })
   const {data:{reply}} = await call('reply_issue',{id, submission, text:'已定位'})
   assert.deepEqual((await call('get_issue',{id:ring.id})).data.replies, [])
   for (const invalid of [zip.slice(0,-1,'application/zip'),
@@ -173,10 +175,10 @@ test('only verified ZIP replaces the batch, state excludes notes and images, rep
   const next = await send()
   assert.notEqual(next.submission, submission)
   assert.deepEqual(next.replies, [])
-  await assert.rejects(call('reply_issue',{id, submission, text:'旧回复'}), /批次/)
-  await assert.rejects(call('publish_revision',{id, submission, file:'blue.glb'}), /批次/)
+  await assert.rejects(call('reply_issue',{id, submission, text:'旧回复'}), { code: 'STALE_SUBMISSION' })
+  await assert.rejects(call('publish_revision',{id, submission, file:'blue.glb'}), { code: 'STALE_SUBMISSION' })
   assert.deepEqual((await send(await pack(model, []))).ids, [])
-  await assert.rejects(call('get_issue',{id}), /UUID/)
+  await assert.rejects(call('get_issue',{id}), { code: 'ISSUE_NOT_FOUND' })
 })
 
 test('bounded wait returns promptly on timeout, cancellation, change and session close', async t => {
@@ -189,10 +191,10 @@ test('bounded wait returns promptly on timeout, cancellation, change and session
   const pending = call('wait_for_changes', {cursor:0}, controller.signal)
   controller.abort()
   await assert.rejects(pending, {name:'AbortError'})
-  const closing = assert.rejects(call('wait_for_changes',{cursor:0}), /结束/)
+  const closing = assert.rejects(call('wait_for_changes',{cursor:0}), { code: 'SESSION_CLOSED' })
   await close()
   await closing
-  await assert.rejects(call('open_workbench'), /结束/)
+  await assert.rejects(call('open_workbench'), { code: 'SESSION_CLOSED' })
 })
 
 test('publication checks one issue only, freezes source and revision bytes and clears stale URLs', async t => {
@@ -213,7 +215,7 @@ test('publication checks one issue only, freezes source and revision bytes and c
   const publish = (id, file) => call('publish_revision',{id, submission, file}).then(r => r.data)
   const revised = join(root,'blue.glb')
   await writeFile(revised, blue)
-  await assert.rejects(publish(locked.id,'blue.glb'), /只读/)
+  await assert.rejects(publish(locked.id,'blue.glb'), { code: 'ISSUE_READ_ONLY' })
   assert.equal((await publish(ring.id,'blue.glb')).published,false)
   const approved = await publish(lens.id,'blue.glb')
   assert.equal(approved.published,true)
@@ -233,9 +235,9 @@ test('publication checks one issue only, freezes source and revision bytes and c
   assert.equal((await get(replacement.revision.url)).status,404)
 })
 
-for (const [fault, reason] of [
-  ['NaN', /顶点坐标/], ['bad index', /索引越界/], ['partial face', /三角网格不完整/],
-  ['null bounds', /顶点边界/], ['stale bounds', /顶点边界/]
+for (const [fault, code] of [
+  ['NaN', 'GLB_NONFINITE'], ['bad index', 'GLB_INDEX_RANGE'], ['partial face', 'GLB_INCOMPLETE_TRIANGLES'],
+  ['null bounds', 'GLB_BOUNDS_INVALID'], ['stale bounds', 'GLB_BOUNDS_MISMATCH']
 ]) {
   test('invalid lens revision preserves cursor, candidate and download URL · '+fault, async t => {
     const root = await temporary(t)
@@ -261,7 +263,7 @@ for (const [fault, reason] of [
       changed.fill(32,20,end).write(JSON.stringify(g),20)
     }
     await writeFile(join(root,file), changed)
-    await assert.rejects(publish(), reason)
+    await assert.rejects(publish(), { code })
     const state = await (await get('/agent/state')).json()
     assert.equal(state.cursor, cursor)
     assert.deepEqual(state.revisions, [revision])
@@ -280,7 +282,8 @@ test('revision paths stay inside the explicit root, including directory links', 
   const {submission} = await send()
   for (const file of ['../outside.glb', '..\\outside.glb', join(dir,'outside.glb'),
     'elsewhere/outside.glb', 'C:\\outside.glb', 'C:outside.glb', 'name.txt']) {
-    await assert.rejects(call('publish_revision',{id:lens.id, submission, file}), /--root/)
+    await assert.rejects(call('publish_revision',{id:lens.id, submission, file}),
+      { code: file === 'elsewhere/outside.glb' ? 'REVISION_OUTSIDE_ROOT' : 'REVISION_PATH' })
   }
 })
 

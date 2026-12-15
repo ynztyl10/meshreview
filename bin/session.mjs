@@ -1,3 +1,5 @@
+import { failure, fromResponse } from '../src/errors.mjs'
+import { diagnostic } from './diagnostics.mjs'
 import { fork } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { createConnection, createServer as ipcServer } from 'node:net'
@@ -8,7 +10,7 @@ import { once } from 'node:events'
 
 // Only this instance can be stopped. No PID lookup and no HTTP control endpoint.
 const address=id=>{
-  if(!/^[a-f0-9]{32}$/.test(id))throw Error('无效的工作台会话 ID')
+  if(!/^[a-f0-9]{32}$/.test(id))throw failure('INVALID_SESSION')
   const name='mr-'+id
   if(process.platform==='win32')return '\\\\.\\pipe\\'+name
   const dir=Buffer.byteLength(tmpdir())<=64?tmpdir():'/tmp'
@@ -17,12 +19,12 @@ const address=id=>{
 
 export async function stopSession(id){
   const client=createConnection(address(id))
-  client.setTimeout(4000,()=>client.destroy(Error('等待工作台停止超时')))
+  client.setTimeout(4000,()=>client.destroy(failure('STOP_TIMEOUT')))
   try{
     await once(client,'connect')
     client.write('stop '+id+'\n')
     const [response]=await once(client,'data')
-    if(String(response)!=='stopped')throw Error('工作台未确认停止')
+    if(String(response)!=='stopped')throw failure('STOP_UNCONFIRMED')
     return {ok:true,stopped:true}
   }finally{client.destroy()}
 }
@@ -32,15 +34,15 @@ export function startSession(options){
     detached:true,stdio:['ignore','ignore','ignore','ipc'],windowsHide:true,execArgv:[]
   })
   return new Promise((resolve,reject)=>{
-    const timeout=setTimeout(()=>{worker.kill();fail(Error('工作台启动超时'))},30000)
+    const timeout=setTimeout(()=>{worker.kill();fail(failure('START_TIMEOUT'))},30000)
     function fail(error){clearTimeout(timeout);reject(error)}
     worker.once('error',fail)
-    worker.once('exit',()=>fail(Error('工作台进程启动失败')))
+    worker.once('exit',()=>fail(failure('START_FAILED')))
     worker.once('message',result=>{
       clearTimeout(timeout)
       worker.unref()
       if(result.ok)resolve(result)
-      else fail(Error(result.error))
+      else fail(fromResponse(result, 'START_FAILED'))
     })
     worker.send(options)
   })
@@ -63,7 +65,7 @@ async function serve({file,parts,port}){
   const url='http://127.0.0.1:'+server.address().port+'/'
   for(const path of ['/boot.json','/','/model.glb','/app.mjs','/three/three.module.js']){
     const response=await fetch(new URL(path,url),{method:'HEAD',redirect:'error',signal:AbortSignal.timeout(3000)})
-    if(!response.ok)throw Error('启动检查未通过 '+path)
+    if(!response.ok)throw failure('READINESS_FAILED', path)
   }
   const session=randomBytes(16).toString('hex')
   const channel=ipcServer(socket=>{
@@ -98,6 +100,6 @@ if(process.argv[2]==='serve-local'&&process.send&&process.argv[1]===fileURLToPat
         process.removeAllListeners('disconnect')
         process.disconnect()
       })
-    }catch(e){process.send({ok:false,error:e.message},()=>process.exit(1))}
+    }catch(e){process.send({ok:false,...diagnostic(e)},()=>process.exit(1))}
   })
 }

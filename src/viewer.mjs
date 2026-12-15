@@ -1,3 +1,4 @@
+import { failure } from './errors.mjs'
 import * as T from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
@@ -108,7 +109,7 @@ export function assembly({ scene, parser }, parts) {
     let node
     for (let p = source; p && node == null; p = p.parent) node = parser.associations.get(p)?.nodes
     const piece = owners.get(node)
-    if (!piece) throw new Error('网格未绑定零件')
+    if (!piece) throw failure('UNBOUND_MESH')
     const mesh = new T.Mesh(source.geometry, source.material)
     mesh.matrixAutoUpdate = false
     mesh.matrix.copy(source.matrixWorld)
@@ -126,7 +127,7 @@ export function assembly({ scene, parser }, parts) {
   })
   const span = bounds.getSize(new T.Vector3()).length()
   if (!(span > 0 && Number.isFinite(span)) || pieces.some(p => !p.corners.length)) {
-    throw new Error('零件的几何范围不可用')
+    throw failure('INVALID_EXTENT')
   }
   return { pieces, meshes, span }
 }
@@ -148,7 +149,7 @@ export function createViewer(canvas, { onPick = () => {}, onChange = () => {}, c
   controls.rotateSpeed = .75
   controls.zoomSpeed = 1.1
   const loader = new GLTFLoader(new T.LoadingManager().setURLModifier(url => {
-    if (!url.startsWith('blob:')) throw new Error('仅支持内嵌资源')
+    if (!url.startsWith('blob:')) throw failure('EXTERNAL_RESOURCE')
     return url
   }))
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
@@ -416,7 +417,7 @@ export function createViewer(canvas, { onPick = () => {}, onChange = () => {}, c
     const gltf = await loader.parseAsync(bytes, '')
     let next
     try {
-      if (disposed || version !== generation) throw new Error('载入已取消')
+      if (disposed || version !== generation) throw failure('LOAD_CANCELLED')
       next = assembly(gltf, parts)
     } catch (error) {
       release(gltf.scene)

@@ -1,11 +1,15 @@
+import { failure } from '/src/errors.mjs'
 import { exportZip } from '/src/archive.mjs'
 import { hash } from '/src/diff.mjs'
 import { buildReview } from '/src/review.mjs'
+import { dialog, p, button, row, close } from './dialog.mjs'
+import { describe } from './language.mjs'
+import { createAgentRequest } from './transport.mjs'
 import { read } from './storage.mjs'
 
 // No capability or polling for ordinary workbenches or browser-picked models.
 // Only an explicit user action sends a frozen snapshot of the current review.
-export function connectAgent(boot, model, { dialog, p, button, row, close, notify, error, comparison }) {
+export function connectAgent(boot, model, { notify, error, comparison }) {
   if (!boot || boot.modelSha256 !== model.modelSha256 || boot.manifestSha256 !== model.manifestSha256) return
   const bar = document.getElementById('agent'), send = document.getElementById('send')
   const status = bar.querySelector('span'), tab = document.getElementById('notes-tab')
@@ -15,29 +19,15 @@ export function connectAgent(boot, model, { dialog, p, button, row, close, notif
   let offline = false, pending = false
   bar.hidden = false
 
-  async function request(path, body, cursor) {
-    const url = new URL(path, location.origin)
-    if (url.origin !== location.origin || !url.pathname.startsWith('/agent/')) throw Error('会话链接无效')
-    const headers = { 'X-MeshReview-Token':boot.token }
-    if (body) headers['X-MeshReview-Cursor'] = String(cursor)
-    const response = await fetch(url, {
-      method:body ? 'POST' : 'GET', body, headers,
-      redirect:'error', signal
-    })
-    if (!response.ok) {
-      const reason = await response.json().catch(() => ({}))
-      throw Error(reason.error || '会话不可用，请检查 MCP 连接')
-    }
-    return response
-  }
+  const request = createAgentRequest(boot.token, signal)
   function proposal(item) {
     const original = review, submission = state.submission
     function expired(latest) {
-      if (offline) return 'MCP 连接中断'
-      if (latest.submission !== submission) return '批次已变更'
-      if (original !== review) return '本地批注已变更'
+      if (offline) return failure('AGENT_DISCONNECTED')
+      if (latest.submission !== submission) return failure('SUBMISSION_CHANGED')
+      if (original !== review) return failure('LOCAL_REVIEW_CHANGED')
       if (!latest.revisions.some(r => r.id === item.id && r.modelSha256 === item.modelSha256)) {
-        return '修订已更新'
+        return failure('REVISION_UPDATED')
       }
     }
     comparison({
@@ -47,16 +37,16 @@ export function connectAgent(boot, model, { dialog, p, button, row, close, notif
       watch(invalidate) {
         checkOpen = () => {
           const reason = expired(state)
-          if (reason) invalidate(reason)
+          if (reason) invalidate(describe(reason))
         }
         return () => { checkOpen = null }
       },
       async arrayBuffer() {
         const bytes = await (await request(item.url)).arrayBuffer()
-        if (await hash(bytes) !== item.modelSha256) throw Error('修订文件摘要不符')
+        if (await hash(bytes) !== item.modelSha256) throw failure('REVISION_DIGEST')
         const latest = await (await request('/agent/state')).json()
         const reason = expired(latest)
-        if (reason) throw Error(reason + '，请重新打开')
+        if (reason) throw reason
         return bytes
       }
     })
@@ -68,7 +58,7 @@ export function connectAgent(boot, model, { dialog, p, button, row, close, notif
     const matches = active && digest === state.zipSha256
     send.disabled = !state || pending || offline || (!review.issues.length && !active)
     send.textContent = pending ? '发送中…' : active ? '管理发送' : '发送给 Agent'
-    status.textContent = offline ? 'MCP 连接中断' : !active ? 'MCP · 尚未发送' :
+    status.textContent = offline ? describe(failure('AGENT_DISCONNECTED')) : !active ? 'MCP · 尚未发送' :
       matches ? '已发送 ' + state.ids.length + ' 条' : 'Agent 持有其他版本'
     tab.classList.toggle('has-reply', !!matches && !!(state.replies.length || state.revisions.length))
     for (const card of document.querySelectorAll('#notes .issue')) {
@@ -126,16 +116,16 @@ export function connectAgent(boot, model, { dialog, p, button, row, close, notif
       close()
       display()
       try {
-        if (current !== review) throw Error('批注已变化，请重新核对')
+        if (current !== review) throw failure('REVIEW_CHANGED')
         const zip = await exportZip(clear ? buildReview(model, []) : current, files)
         // A peer tab can change permissions and attachments without contacting
         // the bridge. Verify the shared revision after preparing the ZIP, at
         // the point of dispatch. A withdrawal sends no local content.
         if (!clear && expected !== undefined) {
           const latest = await read(model)
-          if ((latest?.revision ?? null) !== expected) throw Error('其他页面已修改批注，请刷新后重新核对')
+          if ((latest?.revision ?? null) !== expected) throw failure('STALE_REVIEW')
         }
-        if (current !== review || signal.aborted || offline) throw Error('状态已变化，请重新核对')
+        if (current !== review || signal.aborted || offline) throw failure('STATE_CHANGED')
         const next = await (await request('/agent/issues', zip, cursor)).json()
         await update(next)
         notify(clear ? '已撤回当前批次' : '已发送至本次 MCP 会话')
