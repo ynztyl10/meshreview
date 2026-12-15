@@ -199,10 +199,21 @@ export function createViewer(canvas, { onPick = () => {}, onChange = () => {}, c
     motion = null
     invalidate()
   }
-  function capture() {
+  function capture({ hideSelection = false } = {}) {
     finishMotion()
-    renderer.render(scene, camera)
-    return canvas
+    // Only suppress the outline for this frame. Never change the selected part.
+    const outlineGroup = hideSelection && selected
+    const visible = outlineGroup?.visible
+    if (outlineGroup) outlineGroup.visible = false
+    try {
+      renderer.render(scene, camera)
+      return canvas
+    } finally {
+      if (outlineGroup) {
+        outlineGroup.visible = visible
+        invalidate()
+      }
+    }
   }
   function invalidate() {
     if (!disposed && !request) request = requestAnimationFrame(draw)

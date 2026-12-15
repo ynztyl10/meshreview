@@ -377,7 +377,7 @@ async function importReview(file){
     row(button('取消',close),button('确认替换',replace,'primary')))
 }
 function comparison(proposal) {
-  return openComparison({viewer,model,manifest,baseBytes,sampleBytes,selected,active,issues,display},proposal)
+  return openComparison({viewer,model,manifest,baseBytes,sampleBytes,active,issues,display},proposal)
 }
 function openModel(){
   const file=fileInput('.glb','glb-file'),parts=fileInput('.json','parts-file')

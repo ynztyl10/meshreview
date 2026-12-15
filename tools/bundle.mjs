@@ -23,7 +23,7 @@ const core=[
 const skill=['SKILL.md','agents/openai.yaml'].map(name=>'skills/meshreview/'+name)
 const tests=['agent','errors','archive','bridge','demo','diff','handoff','heatmap','layout','mcp','model','review','server','visibility']
   .map(name=>'test/'+name+'.test.mjs')
-const source=[...core,...skill,...tests,'test/browser.mjs','test/browser-agent.mjs','.gitignore','.gitattributes','AGENTS.md',
+const source=[...core,...skill,...tests,'test/browser.mjs','test/browser-agent.mjs','test/browser-preview.mjs','.gitignore','.gitattributes','AGENTS.md',
   'CONTRIBUTING.md','README.md','README.en.md','docs/compare.png','docs/parts.png','docs/heatmap.png',
   'tools/package.json','tools/package-lock.json','tools/eslint.config.mjs','tools/tsconfig.json','tools/prettier.json',
   'test/package.json','test/package-lock.json','tools/coverage.mjs',

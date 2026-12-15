@@ -7,18 +7,25 @@ import { heatPanel } from './heat.mjs'
 
 // Render the candidate in isolation. The live camera, selection and annotations
 // remain bound to the original even if the revision fails to render.
-async function previewPair({ viewer, model, sampleBytes, selected }, container, bytes, after, demo) {
+async function previewPair({ viewer, model, sampleBytes }, container, bytes, after, demo) {
   const source = $('model')
   const canvas = el('canvas', 'comparison-renderer')
   canvas.style.width = source.clientWidth + 'px'
   canvas.style.height = source.clientHeight + 'px'
   document.body.append(canvas)
   let other
+  const active = () => $('modal').open && container.isConnected && canvas.isConnected
+  function release() {
+    canvas.remove()
+    other?.dispose()
+    other = null
+  }
+  onDialogClose(release)
   try {
     const state = viewer.snapshot()
     other = createViewer(canvas)
     await other.load(bytes, after.parts)
-    if (!container.isConnected) return
+    if (!active()) return
     if (demo) other.setBackground(state.background)
     else other.restore(state)
     const clone = (title, rendered) => {
@@ -32,18 +39,14 @@ async function previewPair({ viewer, model, sampleBytes, selected }, container, 
     if (demo) {
       // Keep the lens visible even if the live camera is behind the body.
       await other.load(sampleBytes, model.parts)
-      if (container.isConnected) container.replaceChildren(clone('原版', other.capture()), revised)
+      if (active()) container.replaceChildren(clone('原版', other.capture()), revised)
     } else {
-      viewer.select(null)
-      container.replaceChildren(clone('原版', viewer.capture()), revised)
-      viewer.select(selected)
+      container.replaceChildren(clone('原版', viewer.capture({ hideSelection: true })), revised)
     }
   } catch (e) {
-    viewer.select(selected)
-    container.replaceChildren(p('预览不可用 · ' + describe(e), 'alert'))
+    if (active()) container.replaceChildren(p('预览不可用 · ' + describe(e), 'alert'))
   } finally {
-    other?.dispose()
-    canvas.remove()
+    release()
   }
 }
 export function openComparison(context, proposal) {
@@ -172,8 +175,9 @@ export function openComparison(context, proposal) {
       summary()
       if (report.length) {
         await previewPair(context, pair, bytes, after, demo)
+        if (!pair.isConnected || !$('modal').open) return
         showHeat.disabled = false
-        if (example === 'bulge' && pair.isConnected && $('modal').open) heat()
+        if (example === 'bulge') heat()
       }
     } catch (e) {
       if (check.isConnected && $('modal').open)
