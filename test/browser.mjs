@@ -1,4 +1,4 @@
-// Optional UI regression. Supply Playwright from a developer installation.
+// Browser regression. Test-only Playwright is pinned in test/package-lock.json.
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { readFile, mkdir, copyFile, writeFile, mkdtemp, rm } from 'node:fs/promises'
@@ -10,6 +10,7 @@ import { createServer, demo } from '../src/server.mjs'
 import { inspectModel } from '../src/model.mjs'
 import { importZip } from '../src/archive.mjs'
 import { hash } from '../src/diff.mjs'
+import { staleTab, replaceRevision, disconnectedEdit, sendAcrossDisconnect } from './browser-agent.mjs'
 
 const { chromium }=await import(process.env.PLAYWRIGHT_MODULE||'playwright')
 const server=createServer()
@@ -20,7 +21,7 @@ try{
   await once(server,'listening')
   const url='http://127.0.0.1:'+server.address().port+'/'
   const page=await browser.newPage({viewport:{width:1390,height:862},acceptDownloads:true})
-  page.setDefaultTimeout(8000)
+  page.setDefaultTimeout(20000)
   const events=[]
   page.on('pageerror',e=>events.push(e.message))
   page.on('console',m=>{if(m.type()==='error')events.push(m.text())})
@@ -178,26 +179,60 @@ try{
   assert.match(await page.locator('.heat-item[data-id="Ring@1"]').innerText(),/超出授权/)
   assert.match(await page.locator('.heat-item[data-id="Glass@1"]').innerText(),/0\.052/)
   await shot('heatmap')
-  const image=await page.locator('.heat-stage canvas').screenshot()
-  assert.ok(await page.evaluate(async encoded=>{
-    const bytes=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0))
-    const bitmap=await createImageBitmap(new Blob([bytes],{type:'image/png'}))
-    const ctx=new OffscreenCanvas(bitmap.width,bitmap.height).getContext('2d')
-    ctx.drawImage(bitmap,0,0)
-    const {data}=ctx.getImageData(0,0,bitmap.width,bitmap.height)
-    let hot=0,cool=0
-    for(let i=0;i<data.length;i+=4){
-      if(data[i]>205&&data[i+1]<130&&data[i+2]<75)hot++
-      if(data[i]<65&&data[i+1]>150&&data[i+2]>150)cool++
-    }
-    return hot>20&&cool>100
-  },image.toString('base64')))
+  const stage=page.locator('.heat-stage canvas')
+  async function pixels(){
+    const image=await stage.screenshot()
+    return page.evaluate(async encoded=>{
+      const bytes=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0))
+      const bitmap=await createImageBitmap(new Blob([bytes],{type:'image/png'}))
+      const ctx=new OffscreenCanvas(bitmap.width,bitmap.height).getContext('2d')
+      ctx.drawImage(bitmap,0,0)
+      const {data}=ctx.getImageData(0,0,bitmap.width,bitmap.height)
+      let hot=0,cool=0,green=0,orange=0,x=0,y=0
+      for(let i=0;i<data.length;i+=4){
+        if(data[i]>205&&data[i+1]<130&&data[i+2]<75)hot++
+        if(data[i]<65&&data[i+1]>150&&data[i+2]>150)cool++
+        // In scope mode only the lens is green and only the locked ring is orange.
+        if(data[i]<60&&data[i+1]>130&&data[i+2]>105){
+          green++
+          x+=(i/4)%bitmap.width
+          y+=Math.floor(i/4/bitmap.width)
+        }
+        if(data[i]>155&&data[i+1]<120&&data[i+2]<80)orange++
+      }
+      bitmap.close()
+      return {hot,cool,green,orange,x:x/green,y:y/green}
+    },image.toString('base64'))
+  }
+  const initialHeat=await pixels()
+  assert.ok(initialHeat.hot>20&&initialHeat.cool>100)
   await page.locator('.heat-scale input').press('Home')
   assert.equal(await page.locator('.heat-scale output').innerText(),'1%')
+  assert.ok((await pixels()).hot>initialHeat.hot*2,'lowering the color limit changes actual pixels')
+  await click('[data-mode="scope"]')
+  const initialScope=await pixels()
+  const box=await stage.boundingBox()
+  const x=box.x+box.width/2,y=box.y+box.height/2
+  await page.mouse.move(x,y)
+  await page.mouse.down()
+  await page.mouse.move(x+42,y+8,{steps:6})
+  await page.mouse.up()
+  const rotated=await pixels()
+  const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y)
+  assert.ok(distance(rotated,initialScope)>5,'rotation moves the lens on screen')
   await click('[data-side="before"]')
   await page.locator('[data-side="before"][aria-pressed=true]').waitFor()
-  await click('[data-mode="scope"]')
+  const original=await pixels()
+  assert.ok(original.green>500&&distance(original,rotated)<2,'switching versions preserves the rotated lens projection')
   await click('.heat-only')
+  const isolated=await pixels()
+  assert.ok(isolated.green===0&&isolated.orange>200,'only the out-of-scope ring remains')
+  const pickLens=()=>stage.click({position:{x:original.x,y:original.y}})
+  await pickLens()
+  assert.doesNotMatch(await page.locator('.heat-readout').textContent(),/Glass@1/)
+  await click('.heat-only')
+  await pickLens()
+  assert.match(await page.locator('.heat-readout').innerText(),/Glass@1/)
   await click('.heat-item[data-id="Ring@1"]')
   assert.match(await page.locator('.heat-readout').innerText(),/Ring@1/)
   await page.setViewportSize({width:390,height:844})
@@ -254,8 +289,9 @@ try{
   const root=await mkdtemp(join(tmpdir(),'meshreview-ui-'))
   const session=await createReviewSession({root})
   try{
-    const live=await browser.newPage({viewport:{width:1390,height:862}})
-    live.setDefaultTimeout(10000)
+    const context=await browser.newContext({viewport:{width:1390,height:862}})
+    const live=await context.newPage()
+    live.setDefaultTimeout(20000)
     live.on('pageerror',e=>events.push(e.message))
     live.on('request',r=>{if(!r.url().startsWith(session.url)&&!r.url().match(/^(blob:|data:)/))events.push(r.url())})
     const call=async(name,args)=>(await session.call(name,args)).data
@@ -265,9 +301,8 @@ try{
     await live.setInputFiles('#archive',one.file)
     await live.locator('.issue').waitFor()
     assert.equal((await call('list_issues')).issues.length,0)
-    await press('发送给 Agent')
-    await press('确认发送 1 条')
-    await live.getByText('已发送 1 条',{exact:true}).waitFor()
+    await staleTab(live,session,one.file)
+    await sendAcrossDisconnect(live)
     const {submission,issues:[{id}]}=await call('list_issues')
     assert.equal(id,one.review.issues[0].id)
     await call('reply_issue',{id,submission,text:'请检视镜片中心。'})
@@ -284,17 +319,30 @@ try{
     await press('三维热力图')
     await live.locator('.heat-max').waitFor()
     assert.equal(await live.locator('.heat-max').innerText(),'0.052')
-    await live.locator('#close').click()
-    await press('编辑')
-    await live.locator('#note').fill('这条已修改')
-    await live.locator('#save').click()
-    await live.getByText('Agent 持有其他版本').waitFor()
+    await replaceRevision(live,session,root,bytes,id,submission)
+    await press('发送给 Agent')
+    await press('确认发送 1 条')
+    await live.getByText('已发送 1 条',{exact:true}).waitFor()
+    const resent=await call('list_issues')
+    assert.notEqual(resent.submission,submission)
+    await call('reply_issue',{id,submission:resent.submission,text:'仅针对重新发送的版本'})
+    await live.locator('.responses').filter({hasText:'仅针对重新发送的版本'}).waitFor()
+    await disconnectedEdit(live)
     assert.equal(await live.locator('.responses').count(),0)
     await press('管理发送')
     await press('撤回本批')
     await live.getByText('MCP · 尚未发送').waitFor()
     assert.equal((await call('list_issues')).issues.length,0)
-    await live.close()
+    // The documented temporary-only mode still permits an explicit handoff.
+    await live.addInitScript(()=>Object.defineProperty(window,'indexedDB',{value:undefined}))
+    await live.reload()
+    await live.click('#notes-tab')
+    await live.setInputFiles('#archive',one.file)
+    await press('发送给 Agent')
+    await press('确认发送 1 条')
+    await live.getByText('已发送 1 条',{exact:true}).waitFor()
+    assert.equal((await call('list_issues')).issues[0].id,id)
+    await context.close()
     assert.deepEqual(events,[])
   }finally{
     await session.close()

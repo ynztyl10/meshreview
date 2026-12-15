@@ -111,6 +111,6 @@ node bin/meshreview.mjs diff before.glb after.glb --parts parts.json --review no
 
 ## 验证与参与
 
-- 已在 Node.js 22 和桌面无头 Chromium 中验证相机示例、节点模式、七个视角、拆回、空间批注、跨刷新回放、ZIP 往返、热力图像素和范围过滤、MCP 发送、回复、修订与撤回。另做了 390 × 844 窄屏模拟。
+- 已在 Node.js 22、24 中运行测试。桌面无头 Chromium 已验证相机示例、节点模式、七个视角、拆回、空间批注、跨刷新回放、ZIP 往返、热力图像素与拾取、跨标签页授权、修订替换与撤回。另做了 390 × 844 窄屏模拟。
 - 待验证手机真机、更多导出器与大模型、跨机器交接及外部用户首次使用。当前仅监听 127.0.0.1。此版仅通过 GitHub 分发，未发布 npm。
 - [测试与贡献](CONTRIBUTING.md) · [依赖说明](THIRD_PARTY.md) · [问题反馈模板](.github/ISSUE_TEMPLATE/bug_report.md)

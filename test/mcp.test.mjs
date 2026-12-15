@@ -6,7 +6,9 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
+import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
+import { crc32, deflateSync } from 'node:zlib'
 import { readBase } from '../bin/handoff.mjs'
 import { exportZip } from '../src/archive.mjs'
 import { recolorPocket } from '../src/demo.mjs'
@@ -56,12 +58,12 @@ function launch(t, ...args) {
     return unpack(result)
   }
   async function close() {
-    child.stdin.end()
+    if (!child.stdin.writableEnded) child.stdin.end()
     const [status] = await exit
     assert.equal(status, 0, stderr)
     assert.equal((await output.next()).done, true, 'Unexpected extra stdout')
   }
-  return { raw, send, read, request, initialize, call, close }
+  return { raw, send, read, request, initialize, call, close, child }
 }
 
 function unpack({ content }) {
@@ -76,12 +78,30 @@ test('invalid model fails the MCP launch on stderr without substituting the samp
   assert.equal(result.stdout, '')
 })
 
+test('MCP accepts a UTF-8 BOM on a manifest and serves its original bytes', timeout, async t => {
+  const root = await mkdtemp(join(tmpdir(), 'mr-mcp-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const parts = join(root, 'parts.json')
+  const bytes = Buffer.from('\ufeff' + await readFile(demo.parts, 'utf8'))
+  await writeFile(parts, bytes)
+  const c = launch(t, demo.file, '--parts', parts)
+  await c.initialize()
+  const { url, manifestSha256 } = await c.call('open_workbench')
+  assert.equal(manifestSha256, (await readBase(demo.file, demo.parts)).model.manifestSha256)
+  assert.deepEqual(Buffer.from(await (await fetch(url + 'parts.json')).arrayBuffer()), bytes)
+  await c.close()
+})
+
 test('stdio negotiates legacy versions, rejects malformed requests and validates arguments', timeout, async t => {
   const c = launch(t)
   c.raw('{')
   assert.equal((await c.read(null)).error.code, -32700)
   c.raw('[]')
   assert.equal((await c.read(null)).error.code, -32600)
+  c.send('notifications/cancelled', null)
+  c.send('ping', {}, false)
+  assert.equal((await c.read(null)).error.code, -32600)
+  assert.equal((await c.request('ping', { _meta: [] })).error.code, -32602)
   assert.deepEqual((await c.request('ping')).result, {})
   assert.equal((await c.request('tools/list')).error.code, -32602)
   assert.equal((await c.request('initialize', {})).error.code, -32602)
@@ -92,6 +112,7 @@ test('stdio negotiates legacy versions, rejects malformed requests and validates
   c.send('notifications/unknown')
   assert.equal((await c.request('initialize', init)).error.code, -32600)
   assert.equal((await c.request('unknown')).error.code, -32601)
+  assert.equal((await c.request('tools/list', { cursor: 'old' })).error.code, -32602)
   const { tools } = (await c.request('tools/list')).result
   assert.deepEqual(tools.map(tool => tool.name), toolNames)
   assert.ok(tools.every(tool => tool.inputSchema.additionalProperties === false))
@@ -117,6 +138,7 @@ test('modern discover and inline requests require independent protocol metadata'
   const discover = _meta => c.request('server/discover', { _meta })
   assert.equal((await discover()).error.code, -32602)
   assert.equal((await discover({ 'io.modelcontextprotocol/protocolVersion': '2026-07-28' })).error.code, -32602)
+  assert.equal((await discover({ ...meta, 'io.modelcontextprotocol/clientInfo': {} })).error.code, -32602)
   const unsupported = await discover({ ...meta, 'io.modelcontextprotocol/protocolVersion': 'unknown' })
   assert.equal(unsupported.error.code, -32022)
   const { result } = await discover(meta)
@@ -142,8 +164,99 @@ test('long polls do not block ping, cancellation has no response and EOF aborts 
   c.send('notifications/cancelled', { requestId: 'cancelled' })
   assert.equal((await c.call('wait_for_changes', { cursor, timeoutMs: 100 })).changed, false)
   wait('still waiting')
+  for (let i = 1; i < 16; i++) wait('slot-' + i)
+  const busy = await c.request('tools/call', { name: 'list_issues' })
+  assert.match(unpack(busy.result).error, /请等待/)
   assert.deepEqual((await c.request('ping')).result, {})
   await c.close()
+})
+
+async function attachmentBatch(c, screenshot, reference) {
+  const { url, cursor } = await c.call('open_workbench')
+  const { agent } = await (await fetch(url + 'boot.json')).json()
+  const { model } = await readBase(demo.file, demo.parts)
+  const view = { position: [1, 0, 0], target: [0, 0, 0], up: [0, 1, 0], zoom: 1,
+    offsets: {}, detached: [], layout: false, background: 'soft', view: 'iso' }
+  const issue = createIssue({ note: '只改镜片', selectedId: 'Glass@1', allowedIds: ['Glass@1'], view, hasReference: !!reference })
+  const images = new Map([[issue.image, new Blob([screenshot])]])
+  if (reference) images.set(issue.reference, new Blob([reference]))
+  const body = await exportZip(buildReview(model, [issue]), images)
+  const sent = await fetch(url + 'agent/issues', { method: 'POST', body,
+    headers: { Origin: new URL(url).origin, 'X-MeshReview-Token': agent.token, 'X-MeshReview-Cursor': String(cursor) } })
+  assert.equal(sent.status, 200)
+  return { url, agent, id: issue.id, ...await sent.json() }
+}
+
+// Use uncompressed RGBA so a pair of valid PNGs reliably exceeds the OS pipe buffer.
+function solidPng(value) {
+  const chunk = (name, body) => {
+    const bytes = Buffer.alloc(body.length + 12)
+    bytes.writeUInt32BE(body.length)
+    bytes.write(name, 4)
+    body.copy(bytes, 8)
+    bytes.writeUInt32BE(crc32(bytes.subarray(4, -4)), bytes.length - 4)
+    return bytes
+  }
+  const header = Buffer.from('00000200000002000806000000', 'hex') // 512 x 512, 8-bit RGBA
+  const row = Buffer.alloc(1 + 512 * 4, value)
+  row[0] = 0
+  const pixels = deflateSync(Buffer.concat(Array(512).fill(row)), { level: 0 })
+  return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', header),
+    chunk('IDAT', pixels), chunk('IEND', Buffer.alloc(0))])
+}
+
+async function pausedReader(t, timeoutMs) {
+  const c = launch(t)
+  await c.initialize()
+  const images = [solidPng(128), solidPng(255)]
+  const { url, id, cursor } = await attachmentBatch(c, ...images)
+  c.send('tools/call', { name: 'wait_for_changes', arguments: { cursor, timeoutMs } }, 'wait')
+  c.child.stdout.once('data', () => c.child.stdout.pause())
+  const started = once(c.child.stdout, 'data')
+  c.send('tools/call', { name: 'get_issue', arguments: { id, images: true } }, 'images')
+  await started
+  c.send('ping', {}, 'ping')
+  c.send('notifications/cancelled', { requestId: 'wait' })
+  c.send('tools/call', { name: 'list_issues' }, 'queued')
+  return { c, url, images, id }
+}
+
+test('EOF during a blocked image response releases the HTTP listener and exits without drain', timeout, async t => {
+  const { c, url } = await pausedReader(t, 30000)
+  const exit = once(c.child, 'exit', { signal: AbortSignal.timeout(2000) })
+  c.child.stdin.end()
+  await delay(150)
+  await assert.rejects(fetch(url + 'boot.json'))
+  const [status] = await exit
+  assert.equal(status, 0)
+})
+
+test('a slow reader gets both intact images and ping across EOF, but no cancelled poll', timeout, async t => {
+  const { c, images, id } = await pausedReader(t, 500)
+  c.send('tools/call', { name: 'get_issue', arguments: { id, images: true } }, 'skip')
+  c.send('notifications/cancelled', { requestId: 'skip' })
+  await delay(650)
+  c.child.stdin.end()
+  // Keep reading at a reduced rate for longer than the shutdown grace period.
+  c.child.stdout.on('data', () => {
+    c.child.stdout.pause()
+    setTimeout(() => c.child.stdout.resume(), 25)
+  })
+  c.child.stdout.resume()
+  const { result } = await c.read('images')
+  assert.deepEqual(result.content.slice(1), images.map(bytes => ({ type: 'image', mimeType: 'image/png', data: bytes.toString('base64') })))
+  assert.deepEqual((await c.read('ping')).result, {})
+  assert.equal(unpack((await c.read('queued')).result).issues[0].id, id)
+  await c.close()
+})
+
+test('a broken stdout pipe stops the workbench even with stdin open', timeout, async t => {
+  const { c, url } = await pausedReader(t, 30000)
+  const exit = once(c.child, 'exit', { signal: AbortSignal.timeout(2000) })
+  c.child.stdout.destroy()
+  const [status] = await exit
+  assert.equal(status, 0)
+  await assert.rejects(fetch(url + 'boot.json'))
 })
 
 test('browser ZIP wakes stdio and the exact issue can receive a reply and a bounded revision', timeout, async t => {
@@ -154,22 +267,13 @@ test('browser ZIP wakes stdio and the exact issue can receive a reply and a boun
   const { url, cursor, sample, canPublish, token } = await c.call('open_workbench')
   assert.ok(sample && canPublish)
   assert.equal(token, undefined)
-  const { agent } = await (await fetch(url + 'boot.json')).json()
-  const { model } = await readBase(demo.file, demo.parts)
-  const view = { position: [1, 0, 0], target: [0, 0, 0], up: [0, 1, 0], zoom: 1,
-    offsets: {}, detached: [], layout: false, background: 'soft', view: 'iso' }
-  const issue = createIssue({ note: '只改镜片', selectedId: 'Glass@1', allowedIds: ['Glass@1'], view })
-  const id = issue.id
   const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
-  const body = await exportZip(buildReview(model, [issue]), new Map([[issue.image, new Blob([Buffer.from(png, 'base64')])]]))
   const wait = { name: 'wait_for_changes', arguments: { cursor } }
   c.send('tools/call', wait, 'cancel')
   c.send('tools/call', wait, 'waiting')
   c.send('notifications/cancelled', { requestId: 'cancel' })
   assert.deepEqual((await c.request('ping')).result, {})
-  const sent = await fetch(url + 'agent/issues', { method: 'POST', body,
-    headers: { Origin: new URL(url).origin, 'X-MeshReview-Token': agent.token, 'X-MeshReview-Cursor': String(cursor) } })
-  assert.ok(sent.ok, await sent.text())
+  const { agent, id } = await attachmentBatch(c, Buffer.from(png, 'base64'))
   const change = unpack((await c.read('waiting')).result)
   assert.ok(change.changed && change.cursor > cursor)
   const { issues, submission } = await c.call('list_issues')
@@ -184,6 +288,12 @@ test('browser ZIP wakes stdio and the exact issue can receive a reply and a boun
   const stale = await c.request('tools/call', { name: 'reply_issue', arguments: { id, submission: 'stale', text } })
   assert.equal(stale.result.isError, true)
   assert.equal((await c.call('reply_issue', { id, submission, text })).reply.text, text)
+  const limit = '🔎'.repeat(4000)
+  assert.equal((await c.call('reply_issue', { id, submission, text: limit })).reply.text, limit)
+  for (const long of [limit + '字', '🔎'.repeat(2001) + '字'.repeat(2000)]) {
+    const tooLong = await c.request('tools/call', { name: 'reply_issue', arguments: { id, submission, text: long } })
+    assert.equal(tooLong.result.isError, true)
+  }
   const missing = await c.request('tools/call', { name:'publish_revision', arguments:{ id, submission, file:'missing.glb' } })
   assert.equal(missing.result.isError, true)
   assert.ok(!unpack(missing.result).error.includes(root))
@@ -194,7 +304,7 @@ test('browser ZIP wakes stdio and the exact issue can receive a reply and a boun
   assert.ok(revision.published && revision.diff.ok)
   const get = path => fetch(new URL(path, url), { headers: { 'X-MeshReview-Token': agent.token } })
   const state = await (await get('/agent/state')).json()
-  assert.deepEqual(state.replies.map(row => row.text), [text])
+  assert.deepEqual(state.replies.map(row => row.text), [text, limit])
   assert.equal(state.revisions[0].id, id)
   assert.deepEqual(Buffer.from(await (await get(state.revisions[0].url)).arrayBuffer()), revised)
   await c.close()

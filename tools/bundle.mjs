@@ -21,8 +21,9 @@ const core=[
 const skill=['SKILL.md','agents/openai.yaml'].map(name=>'skills/meshreview/'+name)
 const tests=['agent','archive','bridge','demo','diff','handoff','heatmap','layout','mcp','model','review','server','visibility']
   .map(name=>'test/'+name+'.test.mjs')
-const source=[...core,...skill,...tests,'test/browser.mjs','.gitignore','.gitattributes','AGENTS.md',
+const source=[...core,...skill,...tests,'test/browser.mjs','test/browser-agent.mjs','.gitignore','.gitattributes','AGENTS.md',
   'CONTRIBUTING.md','README.md','README.en.md','docs/compare.png','docs/parts.png','docs/heatmap.png',
+  'test/package.json','test/package-lock.json','tools/coverage.mjs',
   '.github/ISSUE_TEMPLATE/bug_report.md','.github/workflows/checks.yml','tools/bundle.mjs']
 fs.mkdirSync('dist',{recursive:true})
 async function build(kind,paths){

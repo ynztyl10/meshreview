@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
-import { Box2, Box3, OrthographicCamera, Vector2, Vector3 } from 'three'
+import { Box2, Box3, BufferGeometry, Float32BufferAttribute, Group, Mesh, OrthographicCamera, Vector2, Vector3 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { frame, grid, park } from '../src/layout.mjs'
 import { inspectModel } from '../src/model.mjs'
@@ -30,6 +30,26 @@ function boxFor(piece, camera, offset = new Vector3()) {
   assert.ok(view.containsBox(box), piece.id + ' outside camera frustum')
   return box
 }
+
+test('unused distant vertices do not shrink the rendered triangle in the viewer or heatmap', () => {
+  const position = new Float32BufferAttribute([0, 0, 0, 0, 0, 10000, 1, 0, 0, 0, 1, 0], 3)
+  const geometry = new BufferGeometry().setAttribute('position', position).setIndex([0, 2, 3])
+  geometry.computeBoundingBox() // As with loader-supplied bounds, this includes the unused vertex.
+  const triangle = new Mesh(geometry)
+  const scene = new Group().add(triangle)
+  const parser = { associations: new Map([[triangle, { nodes: 0 }]]) }
+  const model = assembly({ scene, parser }, [{ id: 'triangle', nodes: [0] }])
+  const corners = Array.from(geometry.index.array, i => new Vector3().fromBufferAttribute(position, i))
+  const rotation = orientation('iso'), w = 800, h = 500
+  for (const view of [model, comparisonFrame([{ corners }], model.pieces)]) {
+    const plan = frame(view.pieces, rotation, new Map(), w, h)
+    const camera = cameraFor(plan, rotation, w, h, view.span)
+    const size = boxFor({ id: 'triangle', corners }, camera).getSize(new Vector3())
+    const width = size.x * w / 2, height = size.y * h / 2
+    assert.ok(width > 200 && height > 200, 'projected triangle ' + width + ' × ' + height + ' px')
+  }
+  assert.equal(geometry.boundingBox.max.z, 10000)
+})
 
 test('heatmap framing keeps both versions inside the same frustum after a 20x rescale and translation', () => {
   const shift = new Vector3(80, 4, -180)

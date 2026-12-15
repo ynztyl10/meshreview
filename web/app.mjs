@@ -228,7 +228,7 @@ function renderNotes(){
       button('复制给 Agent',()=>copyIssue(i)),button('删除',()=>removeIssue(i),'danger')))
     $('notes').append(card)
   })
-  agent?.sync(review,images)
+  agent?.sync(review,images,persist?revision:undefined)
   renderPins()
 }
 function showReference(blob){
@@ -461,6 +461,14 @@ async function previewPair(container,bytes,after,demo){
   }
 }
 function comparison(proposal){
+  function show(title,...items){
+    if(!proposal)return dialog(title,...items)
+    dialog(title+' · '+proposal.sha.slice(0,8),...items)
+    cleanup=proposal.watch(reason=>{
+      if($('modal').open)dialog(reason,p('已停止显示旧修订。请回到批注面板核对当前版本。'),
+        row(button('回到批注',close,'primary')))
+    })
+  }
   const scope=el('select')
   scope.id='scope'
   scope.add(new Option('全部锁定',''))
@@ -493,13 +501,14 @@ function comparison(proposal){
         const panel=heatPanel({
           before:{model:base,bytes:baseBytes,surfaces:viewer.surfaces,frame:viewer.framing()},after:{model:after,bytes},result,back:summary
         })
-        dialog('三维差异热力图',panel.node)
-        cleanup=panel.dispose
+        show('三维差异热力图',panel.node)
+        const unwatch=cleanup
+        cleanup=()=>{unwatch?.();panel.dispose()}
         panel.start()
       }
       const showHeat=button('三维热力图',heat,'accent')
       showHeat.disabled=true
-      const summary=()=>dialog('对比结果 · '+result.changed.length+(base.explicit?' 件变化':' 个节点变化'),
+      const summary=()=>show('对比结果 · '+result.changed.length+(base.explicit?' 件变化':' 个节点变化'),
         p(demo?'示例任务 · 只允许修改镜片 Glass@1':base.name+' → '+candidate.name+'　'+(allowed.length?'允许修改 '+allowed.join('、'):'全部锁定')),
         ...(report.length?[pair]:[]),
         p(!result.ok?[
@@ -519,7 +528,7 @@ function comparison(proposal){
   }
   if(proposal){
     check.disabled=true
-    dialog('正在核对 Agent 修订版',p(proposal.name),check)
+    show('正在核对 Agent 修订版',p(proposal.name),check)
     return run()
   }
   dialog('版本对比',p('将修订版与 '+model.name+' 对照。检查几何、材质、层级和变换。每次只采用一条批注的授权。'),

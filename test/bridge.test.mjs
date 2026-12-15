@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
+import { request } from 'node:http'
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -80,6 +81,7 @@ test('normal server has no bridge, MCP requires its own token and same origin', 
   assert.equal((await get('/bin/bridge.mjs')).status, 404)
   assert.deepEqual((await call('list_issues')).data.issues, [])
   assert.equal((await call('open_workbench')).data.canPublish, false)
+  await assert.rejects(call('unknown'), /未知工具/)
 })
 
 test('a stale confirmation cannot replace a newer batch or discard unseen agent replies', async t => {
@@ -94,6 +96,34 @@ test('a stale confirmation cannot replace a newer batch or discard unseen agent 
   const {data} = await call('list_issues')
   assert.equal(data.submission, submission)
   assert.equal(data.replies.length, 1)
+})
+
+test('a reply arriving during ZIP upload prevents the pending withdrawal', {timeout:5000}, async t => {
+  const {url, headers, call, send, get} = await fixture(t)
+  const first = await send()
+  const body = Buffer.from(await (await pack(model, [])).arrayBuffer())
+  // Hold the body until the server has accepted the headers, without a timer.
+  const upload = request(url+'agent/issues', {method:'POST', headers:{
+    ...headers, Origin:new URL(url).origin, Expect:'100-continue',
+    'Content-Type':'application/zip', 'Content-Length':body.length, 'X-MeshReview-Cursor':first.cursor
+  }})
+  t.after(() => upload.destroy())
+  upload.flushHeaders()
+  await once(upload, 'continue')
+  const {data:{reply}} = await call('reply_issue', {id:lens.id, submission:first.submission, text:'请保留这条回复'})
+  upload.end(body)
+  const [response] = await once(upload, 'response')
+  response.resume()
+  assert.equal(response.statusCode, 409)
+  assert.deepEqual(await (await get('/agent/state')).json(), {...first, cursor:first.cursor+1, replies:[reply]})
+})
+
+test('invalid session options fail before opening a workbench', async t => {
+  const parts = join(await temporary(t), 'parts.json')
+  await writeFile(parts, 'null')
+  await assert.rejects(createReviewSession({parts}), /模型和清单路径/)
+  await assert.rejects(createReviewSession({file:demo.file, parts}), /JSON 对象/)
+  await assert.rejects(createReviewSession({root:''}), /--root/)
 })
 
 test('opening a model without a manifest stays read-only even with a revision root', async t => {
@@ -123,6 +153,7 @@ test('only verified ZIP replaces the batch, state excludes notes and images, rep
   assert.deepEqual(first.ids, [lens.id, ring.id, locked.id])
   const id = lens.id
   assert.equal((await call('get_issue',{id})).images, undefined)
+  await assert.rejects(call('get_issue',{id, images:'yes'}), /布尔值/)
   const result = await call('get_issue',{id, images:true})
   assert.equal(result.images.length, 2)
   assert.deepEqual(Buffer.from(result.images[0].data,'base64'), png)
@@ -201,6 +232,39 @@ test('publication checks one issue only, freezes source and revision bytes and c
   await send(archive)
   assert.equal((await get(replacement.revision.url)).status,404)
 })
+
+for (const [fault, reason] of [['NaN', /顶点坐标/], ['bad index', /索引越界/], ['partial face', /三角网格不完整/]]) {
+  test('invalid lens revision preserves cursor, candidate and download URL · '+fault, async t => {
+    const root = await temporary(t)
+    const {send, call, get} = await fixture(t, {root})
+    const {submission} = await send()
+    const file = 'lens.glb'
+    const publish = () => call('publish_revision', {id:lens.id, submission, file})
+    await writeFile(join(root,file), blue)
+    const {data:{revision, cursor}} = await publish()
+
+    const changed = Buffer.from(bytes)
+    const end = 20 + changed.readUInt32LE(12)
+    const g = JSON.parse(changed.subarray(20,end))
+    const p = g.meshes[g.nodes.find(n => n.name === 'Glass@1').mesh].primitives[0]
+    const pos = g.accessors[p.attributes.POSITION], indices = g.accessors[p.indices]
+    const offset = a => end + 8 + (g.bufferViews[a.bufferView].byteOffset ?? 0) + (a.byteOffset ?? 0)
+    if (fault === 'NaN') changed.writeFloatLE(NaN, offset(pos))
+    else if (fault === 'bad index') changed.writeUInt16LE(pos.count, offset(indices))
+    else {
+      indices.count--
+      changed.fill(32,20,end).write(JSON.stringify(g),20)
+    }
+    await writeFile(join(root,file), changed)
+    await assert.rejects(publish(), reason)
+    const state = await (await get('/agent/state')).json()
+    assert.equal(state.cursor, cursor)
+    assert.deepEqual(state.revisions, [revision])
+    const download = await get(revision.url)
+    assert.equal(download.status, 200)
+    assert.deepEqual(Buffer.from(await download.arrayBuffer()), blue)
+  })
+}
 
 test('revision paths stay inside the explicit root, including directory links', async t => {
   const dir = await temporary(t), root = join(dir,'permitted')

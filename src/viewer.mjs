@@ -84,13 +84,24 @@ function release(root) {
   }
 }
 
+// A glTF position accessor can be shared by primitives with disjoint indices.
+// Its loader-supplied bounding box covers the whole accessor.
+function primitiveBounds({ index, attributes: { position }, boundingBox }) {
+  if (!index) return boundingBox ?? new T.Box3().setFromBufferAttribute(position)
+  const box = new T.Box3(), point = new T.Vector3()
+  for (let i = 0; i < index.count; i++) {
+    box.expandByPoint(point.fromBufferAttribute(position, index.getX(i)))
+  }
+  return box
+}
+
 // Flatten the static glTF hierarchy once. A parent mesh and its child can be
 // separate parts, and the same geometry/material can appear at many nodes.
 export function assembly({ scene, parser }, parts) {
   const pieces = parts.map(({ id }) => ({ id, group: new T.Group(), corners: [] }))
   const owners = new Map()
   parts.forEach(({ nodes }, i) => nodes.forEach(node => owners.set(node, pieces[i])))
-  const meshes = [], bounds = new T.Box3()
+  const meshes = [], bounds = new T.Box3(), localBounds = new Map()
   scene.updateMatrixWorld(true)
   scene.traverse(source => {
     if (!source.isMesh) return
@@ -105,8 +116,8 @@ export function assembly({ scene, parser }, parts) {
     mesh.userData = { id: piece.id, node, mesh: node + '/' + primitive }
     piece.group.add(mesh)
     meshes.push(mesh)
-    if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox()
-    const { min, max } = mesh.geometry.boundingBox
+    if (!localBounds.has(mesh.geometry)) localBounds.set(mesh.geometry, primitiveBounds(mesh.geometry))
+    const { min, max } = localBounds.get(mesh.geometry)
     for (const x of [min.x, max.x]) for (const y of [min.y, max.y]) for (const z of [min.z, max.z]) {
       const corner = new T.Vector3(x, y, z).applyMatrix4(mesh.matrix)
       piece.corners.push(corner)

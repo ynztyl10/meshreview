@@ -8,9 +8,14 @@ export function packSurface(meshes) {
     if (!count || count % 3) throw new Error('三角网格不完整 · ' + id)
     const positions = new Float64Array(position.count * 3)
     const point = mesh.position.clone()
+    // Defer translation until both versions are available. Adding a large
+    // world offset here can erase a dent or move coplanar vertices apart.
+    const translation = point.setFromMatrixPosition(mesh.matrix).toArray()
+    const linear = mesh.matrix.clone().setPosition(0, 0, 0)
     for (let i = 0; i < position.count; i++) {
-      point.fromBufferAttribute(position, i).applyMatrix4(mesh.matrix).toArray(positions, i * 3)
-      if (!Number.isFinite(point.x) || !Number.isFinite(point.y) || !Number.isFinite(point.z)) {
+      point.fromBufferAttribute(position, i).applyMatrix4(linear).toArray(positions, i * 3)
+      if (!Number.isFinite(point.x + translation[0]) || !Number.isFinite(point.y + translation[1]) ||
+          !Number.isFinite(point.z + translation[2])) {
         throw new Error('顶点坐标无效 · ' + id)
       }
     }
@@ -20,7 +25,7 @@ export function packSurface(meshes) {
       if (!Number.isInteger(vertex) || vertex < 0 || vertex >= position.count) throw new Error('三角面索引越界 · ' + id)
       indices[i] = vertex
     }
-    return { id, positions, indices }
+    return { id, positions, indices, translation }
   })
 }
 
@@ -56,85 +61,103 @@ function triangleSquared(p, a, b, c, x, y, z) {
   return squared <= (4 * Number.EPSILON) ** 2 * scale2 ? 0 : squared
 }
 
-function boxSquared({ lo, hi }, x, y, z) {
+function boxSquared({ lo, hi, origin }, x, y, z, translation) {
+  x += translation[0] - origin[0]
+  y += translation[1] - origin[1]
+  z += translation[2] - origin[2]
   return Math.max(lo[0] - x, 0, x - hi[0]) ** 2 +
     Math.max(lo[1] - y, 0, y - hi[1]) ** 2 + Math.max(lo[2] - z, 0, z - hi[2]) ** 2
 }
 
-// One BVH covers every primitive belonging to this part. The face array stores
-// coordinate offsets and is partitioned in place, leaving the source order intact.
+// One BVH covers the part. Keep three coordinate offsets and a primitive ID
+// per face, so distant primitives never have to share a vertex buffer origin.
 function buildSurface(meshes) {
-  const p = meshes.length === 1 ? meshes[0].positions
-    : new Float64Array(meshes.reduce((sum, m) => sum + m.positions.length, 0))
-  const faces = new Uint32Array(meshes.reduce((sum, m) => sum + (m.indices?.length ?? m.positions.length / 3), 0))
-  let base = 0, next = 0
-  for (const { positions, indices } of meshes) {
-    if (positions !== p) p.set(positions, base)
+  const stride = 4
+  const corners = meshes.reduce((sum, m) => sum + (m.indices?.length ?? m.positions.length / 3), 0)
+  const faces = new Uint32Array(corners / 3 * stride)
+  let next = 0
+  for (const [primitive, { positions, indices }] of meshes.entries()) {
     const count = indices?.length ?? positions.length / 3
-    for (let i = 0; i < count; i++) faces[next++] = base + 3 * (indices ? indices[i] : i)
-    base += positions.length
+    for (let i = 0; i < count; i += 3) {
+      for (let k = i; k < i + 3; k++) faces[next++] = 3 * (indices ? indices[k] : k)
+      faces[next++] = primitive
+    }
   }
 
   function build(start, end) {
+    const origin = meshes[faces[start + 3]].translation
     const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity]
-    for (let i = start; i < end; i++) {
-      const j = faces[i]
+    for (let i = start; i < end; i += stride) {
+      const { positions: p, translation } = meshes[faces[i + 3]]
       for (let k = 0; k < 3; k++) {
-        lo[k] = Math.min(lo[k], p[j + k])
-        hi[k] = Math.max(hi[k], p[j + k])
+        const offset = translation[k] - origin[k]
+        const a = p[faces[i] + k], b = p[faces[i + 1] + k], c = p[faces[i + 2] + k]
+        lo[k] = Math.min(lo[k], Math.min(a, b, c) + offset)
+        hi[k] = Math.max(hi[k], Math.max(a, b, c) + offset)
       }
     }
-    if (end - start <= 24) return { lo, hi, start, end }
+    if (end - start <= 8 * stride) return { lo, hi, origin, start, end }
     let axis = 0
     for (let k = 1; k < 3; k++) if (hi[k] - lo[k] > hi[axis] - lo[axis]) axis = k
     const split = (lo[axis] + hi[axis]) * 1.5
     let mid = start
-    for (let i = start; i < end; i += 3) {
-      if (p[faces[i] + axis] + p[faces[i + 1] + axis] + p[faces[i + 2] + axis] < split) {
-        for (let k = 0; k < 3; k++) {
+    for (let i = start; i < end; i += stride) {
+      const { positions: p, translation } = meshes[faces[i + 3]]
+      const sum = p[faces[i] + axis] + p[faces[i + 1] + axis] + p[faces[i + 2] + axis]
+      if (sum + 3 * (translation[axis] - origin[axis]) < split) {
+        for (let k = 0; k < stride; k++) {
           const temp = faces[mid + k]
           faces[mid + k] = faces[i + k]
           faces[i + k] = temp
         }
-        mid += 3
+        mid += stride
       }
     }
     // Bound recursion even for repeated triangles and extreme outliers.
-    if (Math.min(mid - start, end - mid) < (end - start) / 8) mid = start + Math.floor((end - start) / 6) * 3
-    return { lo, hi, left: build(start, mid), right: build(mid, end) }
+    if (Math.min(mid - start, end - mid) < (end - start) / 8) {
+      mid = start + Math.floor((end - start) / (2 * stride)) * stride
+    }
+    return { lo, hi, origin, left: build(start, mid), right: build(mid, end) }
   }
 
-  function nearest(node, x, y, z, best) {
+  function nearest(node, x, y, z, translation, best) {
     if (node.left) {
-      const a = boxSquared(node.left, x, y, z), b = boxSquared(node.right, x, y, z)
-      if (Math.min(a, b) < best) best = nearest(a < b ? node.left : node.right, x, y, z, best)
-      if (Math.max(a, b) < best) best = nearest(a < b ? node.right : node.left, x, y, z, best)
+      const a = boxSquared(node.left, x, y, z, translation), b = boxSquared(node.right, x, y, z, translation)
+      if (Math.min(a, b) < best) best = nearest(a < b ? node.left : node.right, x, y, z, translation, best)
+      if (Math.max(a, b) < best) best = nearest(a < b ? node.right : node.left, x, y, z, translation, best)
     } else {
-      for (let i = node.start; i < node.end && best > 0; i += 3) {
-        best = Math.min(best, triangleSquared(p, faces[i], faces[i + 1], faces[i + 2], x, y, z))
+      for (let i = node.start; i < node.end && best > 0; i += stride) {
+        // Translate the query into the triangle's frame before measuring.
+        const { positions: p, translation: t } = meshes[faces[i + 3]]
+        best = Math.min(best, triangleSquared(p, faces[i], faces[i + 1], faces[i + 2],
+          x + (translation[0] - t[0]), y + (translation[1] - t[1]), z + (translation[2] - t[2])))
       }
     }
     return best
   }
 
   const root = build(0, faces.length)
-  return (x, y, z) => Math.sqrt(nearest(root, x, y, z, Infinity))
+  return (x, y, z, translation) => Math.sqrt(nearest(root, x, y, z, translation, Infinity))
 }
 
 function sample(source, target, output) {
   const distance = buildSurface(target)
   let max = 0
-  for (const { positions: p, indices, slot } of source) {
+  for (const { positions: p, indices, slot, translation } of source) {
     const values = output[slot] = new Float32Array(p.length / 3)
-    for (let i = 0; i < values.length; i++) {
-      values[i] = distance(p[3 * i], p[3 * i + 1], p[3 * i + 2])
+    // Shared position accessors can include vertices from other primitives.
+    // Preserve GPU attribute offsets, sampling each referenced vertex once.
+    const visited = indices && new Uint8Array(values.length)
+    const count = indices?.length ?? values.length
+    for (let j = 0; j < count; j++) {
+      const i = indices ? indices[j] : j
+      if (visited) {
+        if (visited[i]) continue
+        visited[i] = 1
+      }
+      values[i] = distance(p[3 * i], p[3 * i + 1], p[3 * i + 2], translation)
       if (!Number.isFinite(values[i])) throw new Error('表面距离超出可计算范围')
-    }
-    // Shared accessors may include vertices only used by other primitives.
-    if (indices) {
-      for (const i of indices) max = Math.max(max, values[i])
-    } else {
-      for (const value of values) max = Math.max(max, value)
+      max = Math.max(max, values[i])
     }
   }
   return max
@@ -144,7 +167,7 @@ function group(meshes) {
   const groups = new Map()
   meshes.forEach((mesh, slot) => {
     if (!groups.has(mesh.id)) groups.set(mesh.id, [])
-    groups.get(mesh.id).push({ ...mesh, slot })
+    groups.get(mesh.id).push({ ...mesh, translation: mesh.translation ?? [0, 0, 0], slot })
   })
   return groups
 }

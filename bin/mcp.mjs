@@ -1,7 +1,7 @@
 import { once } from 'node:events'
 import { readFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
-import { createReviewSession } from './bridge.mjs'
+import { createReviewSession, exceedsLength } from './bridge.mjs'
 
 const { name, version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
 const serverInfo = { name, version }
@@ -51,7 +51,7 @@ function validate({ required, properties }, args) {
       if (!Number.isSafeInteger(value) || value < rule.minimum || value > rule.maximum)
         throw Error(key + ' 需要为 ' + rule.minimum + ' 至 ' + rule.maximum + ' 的整数')
     } else if (typeof value !== rule.type) throw Error(key + ' 需要为 ' + rule.type)
-    else if (rule.type === 'string' && (!value.trim() || value.includes('\0') || value.length > (rule.maxLength ?? Infinity)))
+    else if (rule.type === 'string' && (!value.trim() || value.includes('\0') || exceedsLength(value, rule.maxLength ?? Infinity)))
       throw Error(key + ' 为空、含空字符或过长')
   }
 }
@@ -70,9 +70,36 @@ async function invoke(session, tool, args, signal) {
 export async function runMcp({ file, parts, port, root } = {}) {
   const session = await createReviewSession({ file, parts, port, root })
   const input = createInterface({ input: process.stdin, crlfDelay: Infinity, terminal: false })
+  const output = process.stdout
   const pending = new Map()
-  let state = 'new'
-  const send = message => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n')
+  let state = 'new', drain, broken = false
+  function stop() {
+    broken = true
+    input.close()
+    for (const { controller } of pending.values()) controller.abort()
+  }
+  function send(message) {
+    if (!broken && !output.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n')) {
+      drain ??= once(output, 'drain').then(() => { drain = null }, stop)
+    }
+  }
+
+  // After stdin EOF, let a pipeline drain as long as the reader makes progress.
+  // Socket timeouts track a partially written attachment. Other streams have
+  // no such progress signal. Node keeps stalled stdio writes alive even after
+  // destroy(), so only the standalone transport's idle shutdown forces exit.
+  async function flush() {
+    if (broken || !output.writableLength) return
+    const stalled = () => process.exit(0)
+    let timer
+    if (output.setTimeout) output.setTimeout(450, stalled)
+    else timer = setTimeout(stalled, 1000).unref()
+    // A write below the high-water mark has no corresponding drain event.
+    await (drain ?? new Promise(resolve => output.write('', resolve)))
+    if (timer) clearTimeout(timer)
+    else output.setTimeout(0).off('timeout', stalled)
+  }
+
   const fail = (id, code, message, data) => send({ id, error: { code, message, data } })
 
   function dispatch(line) {
@@ -85,7 +112,7 @@ export async function runMcp({ file, parts, port, root } = {}) {
       if (!record(params)) return
       if (method === 'notifications/initialized' && state === 'initializing') state = 'ready'
       if (method === 'notifications/cancelled' && (params.reason === undefined || typeof params.reason === 'string'))
-        pending.get(params.requestId)?.abort()
+        pending.get(params.requestId)?.controller.abort()
       return
     }
     if ((typeof id !== 'string' && !Number.isSafeInteger(id)) || pending.has(id))
@@ -124,29 +151,32 @@ export async function runMcp({ file, parts, port, root } = {}) {
     if (!tool || !record(args)) return invalid('Unknown tool or invalid arguments')
     if (pending.size >= 16) return done({ isError: true, content: [text({ error: '请等待当前请求完成' })] })
 
-    // Keep reading stdin during long polls so ping and cancellation are never queued behind them.
+    // Keep reading cancellation and EOF while tool calls wait for pipe capacity.
     const controller = new AbortController()
-    pending.set(id, controller)
-    invoke(session, tool, args, controller.signal).then(result => {
-      pending.delete(id)
+    async function run() {
+      if (drain) await drain
+      if (controller.signal.aborted) return
+      const result = await invoke(session, tool, args, controller.signal)
       if (!controller.signal.aborted) done(result)
-    })
+    }
+    const task = run().finally(() => pending.delete(id))
+    pending.set(id, { controller, task, poll: tool.name === 'wait_for_changes' })
   }
 
-  const stop = () => input.close()
-  process.stdout.once('error', stop)
+  output.once('error', stop)
   try {
     for await (const line of input) {
-      // Large base64 attachments can fill a slow client's output pipe.
-      if (process.stdout.destroyed) break
-      if (process.stdout.writableNeedDrain) await once(process.stdout, 'drain')
+      if (broken) break
       dispatch(line)
     }
-  } catch (error) {
-    if (error.code !== 'EPIPE') throw error
   } finally {
-    for (const controller of pending.values()) controller.abort()
-    process.stdout.off('error', stop)
+    for (const { controller, poll } of pending.values()) if (poll) controller.abort()
+    await session.stopListening()
+    // A queued tool may be waiting for an earlier response to drain.
+    await flush()
+    await Promise.all([...pending.values()].map(({ task }) => task))
     await session.close()
+    await flush()
+    output.off('error', stop)
   }
 }

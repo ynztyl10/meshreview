@@ -11,6 +11,9 @@ import { createServer, demo } from '../src/server.mjs'
 const maxZip = 128 * 1024 ** 2, maxRevisions = 512 * 1024 ** 2
 const now = () => new Date().toISOString()
 
+// JSON Schema maxLength counts Unicode code points. Only allocate for ambiguous lengths.
+export const exceedsLength = (text, limit) => text.length > limit && (text.length > 2 * limit || [...text].length > limit)
+
 async function receiveZip(req, model) {
   // Count actual bytes, including requests with no Content-Length.
   let size = 0
@@ -59,7 +62,7 @@ export async function createReviewSession({file, parts, port = 0, root} = {}) {
   const source = file ?? demo.file
   const modelBytes = await readFile(source)
   const partsBytes = !file || parts ? await readFile(parts ?? demo.parts) : null
-  const manifest = partsBytes ? JSON.parse(partsBytes) : null
+  const manifest = partsBytes ? JSON.parse(new TextDecoder().decode(partsBytes)) : null
   if (partsBytes && !manifest) throw Error('零件清单必须是 JSON 对象')
   const name = path.basename(source)
   const model = { ...await inspectModel(modelBytes, manifest), name }
@@ -213,7 +216,7 @@ export async function createReviewSession({file, parts, port = 0, root} = {}) {
     }
     if (tool === 'reply_issue') {
       const {text} = args
-      if (typeof text !== 'string' || !text.trim() || text.length > 4000 || text.includes('\0')) {
+      if (typeof text !== 'string' || !text.trim() || text.includes('\0') || exceedsLength(text, 4000)) {
         throw Error('回复需要 1 至 4000 字')
       }
       if (replies.length >= 1000) throw Error('本批回复达到 1000 条上限')
@@ -229,6 +232,16 @@ export async function createReviewSession({file, parts, port = 0, root} = {}) {
   server.listen(port, '127.0.0.1')
   await once(server, 'listening')
   const url = 'http://127.0.0.1:' + server.address().port + '/'
+  // Stop browser access at EOF, even if the transport is still flushing replies.
+  let stopped
+  function stopListening() {
+    if (!stopped) {
+      stopped = once(server, 'close')
+      server.close()
+      server.closeAllConnections()
+    }
+    return stopped
+  }
   async function close() {
     if (closed) return
     closed = true
@@ -236,10 +249,7 @@ export async function createReviewSession({file, parts, port = 0, root} = {}) {
     replies.length = 0
     revisions.clear()
     for (const wake of waiters) wake()
-    const done = once(server, 'close')
-    server.close()
-    server.closeAllConnections()
-    await done
+    await stopListening()
   }
-  return {url, call, close}
+  return {url, call, stopListening, close}
 }
