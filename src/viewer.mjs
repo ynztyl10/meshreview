@@ -4,6 +4,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { frame, grid, park } from './layout.mjs'
 import { createProjector } from './visibility.mjs'
+import { packSurface } from './heatmap.mjs'
+import { paintSurfaces } from './heat-render.mjs'
 
 const directions = {
   front: [0, 0, 1], back: [0, 0, -1], left: [-1, 0, 0], right: [1, 0, 0],
@@ -118,7 +120,13 @@ export function assembly({ scene, parser }, parts) {
   return { pieces, meshes, span }
 }
 
-export function createViewer(canvas, { onPick = () => {}, onChange = () => {} } = {}) {
+export function comparisonFrame(original, candidate) {
+  const corners = [...original, ...candidate].flatMap(piece => piece.corners)
+  const span = new T.Box3().setFromPoints(corners).getSize(new T.Vector3()).length()
+  return { pieces:[{ corners }], span }
+}
+
+export function createViewer(canvas, { onPick = () => {}, onChange = () => {}, compareAgainst } = {}) {
   const scene = new T.Scene()
   const renderer = new T.WebGLRenderer({ canvas, antialias: true })
   renderer.toneMapping = T.NeutralToneMapping
@@ -138,7 +146,7 @@ export function createViewer(canvas, { onPick = () => {}, onChange = () => {} } 
   let pieces = [], meshes = [], span = 1, model, generation = 0
   let width = 0, height = 0, view = 'iso', background = 'soft'
   let expanded = false, saved, labels, motion, request, disposed = false
-  let press, selected, projector
+  let press, selected, projector, overlay, commonFrame
   lighting.set(background)
 
   // The highlight has its own material. Source materials, including shared
@@ -206,7 +214,7 @@ export function createViewer(canvas, { onPick = () => {}, onChange = () => {} } 
   function destination(rotation) {
     const plan = expanded
       ? grid(pieces, rotation, controls.target, width, height)
-      : frame(pieces, rotation, detached, width, height)
+      : frame(commonFrame?.pieces ?? pieces, rotation, detached, width, height)
     const position = new T.Vector3(0, 0, 6 * span).applyQuaternion(rotation).add(plan.target)
     return { ...plan, rotation, position }
   }
@@ -323,7 +331,7 @@ export function createViewer(canvas, { onPick = () => {}, onChange = () => {} } 
     ray.near = camera.near
     ray.far = camera.far
     ray.setFromCamera({ x, y }, camera)
-    const hit = ray.intersectObjects(meshes, false)[0]
+    const hit = ray.intersectObjects(meshes, false).find(hit => hit.object.visible)
     if (!hit) return onPick(null)
     const { object, point, faceIndex } = hit
     const local = object.worldToLocal(point.clone()).toArray()
@@ -367,9 +375,20 @@ export function createViewer(canvas, { onPick = () => {}, onChange = () => {} } 
     } else move({ target, position, rotation, offsets: detached, zoom: state.zoom }, 0)
   }
 
+  function heatmap(values) {
+    select(null)
+    overlay?.dispose()
+    overlay = paintSurfaces(meshes, values)
+    return (limit, colors, only) => {
+      overlay.update(limit, colors, only)
+      invalidate()
+    }
+  }
   function clear() {
     if (!model) return
     select(null)
+    overlay?.dispose()
+    overlay = null
     for (const part of pieces) scene.remove(part.group)
     release(model)
     model = null
@@ -396,7 +415,10 @@ export function createViewer(canvas, { onPick = () => {}, onChange = () => {} } 
     model = gltf.scene
     pieces = next.pieces
     meshes = next.meshes
-    span = next.span
+    // A comparison viewer alternates between exactly two versions. Frame the
+    // union once so a large rescale cannot clip the other version on switch.
+    if (compareAgainst) commonFrame ??= comparisonFrame(compareAgainst, pieces)
+    span = commonFrame?.span ?? next.span
     projector = createProjector(meshes, span)
     for (const piece of pieces) scene.add(piece.group)
     camera.near = .001 * span
@@ -418,5 +440,6 @@ export function createViewer(canvas, { onPick = () => {}, onChange = () => {} } 
     renderer.forceContextLoss()
   }
   return { load, setView, fit, select, toggle, layout, reset: () => reset(), snapshot, restore, project, label,
-    setBackground, capture, dispose }
+    setBackground, capture, dispose, surfaces: () => packSurface(meshes), heatmap,
+    framing: () => pieces.map(({ corners }) => ({ corners })) }
 }

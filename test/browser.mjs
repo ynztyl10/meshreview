@@ -1,7 +1,11 @@
 // Optional UI regression. Supply Playwright from a developer installation.
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
-import { readFile, mkdir, copyFile } from 'node:fs/promises'
+import { readFile, mkdir, copyFile, writeFile, mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createReviewSession } from '../bin/bridge.mjs'
+import { reshapePocket } from '../src/demo.mjs'
 import { createServer, demo } from '../src/server.mjs'
 import { inspectModel } from '../src/model.mjs'
 import { importZip } from '../src/archive.mjs'
@@ -33,6 +37,7 @@ try{
   const model={...await inspectModel(bytes,JSON.parse(await readFile(demo.parts))),name:'pocket.glb'}
   await page.goto(url)
   await page.locator('[data-piece="Glass@1"]').waitFor()
+  assert.ok(await page.locator('#agent').isHidden())
   await shot('assembled')
   await click('[data-piece="Glass@1"]')
   await shot('single')
@@ -150,6 +155,11 @@ try{
       return changed>1000
     }))
     await shot(demoButton==='只改镜片'?'compare-ok':'compare-extra')
+    if(demoButton==='只改镜片'){
+      await page.getByText('三维热力图',{exact:true}).click()
+      await page.locator('.heat-max').getByText('0',{exact:true}).waitFor()
+      assert.equal(await page.locator('[data-mode="scope"]').getAttribute('aria-pressed'),'true')
+    }
     await click('#close')
     if(demoButton==='只改镜片'){
       assert.equal(await page.locator('[data-view="back"]').getAttribute('aria-pressed'),'true')
@@ -157,6 +167,47 @@ try{
       await wait(500)
     }
   }
+  // The measurement ignores disassembly transforms, and can't mutate the review stage.
+  await click('#parts-tab')
+  await click('[data-piece="Grip@1"]')
+  await wait(400)
+  await click('#compare')
+  await page.getByText('形变热力图').click()
+  await page.locator('.heat-max').waitFor()
+  assert.equal(await page.locator('.heat-max').innerText(),'0.06477')
+  assert.match(await page.locator('.heat-item[data-id="Ring@1"]').innerText(),/超出授权/)
+  assert.match(await page.locator('.heat-item[data-id="Glass@1"]').innerText(),/0\.052/)
+  await shot('heatmap')
+  const image=await page.locator('.heat-stage canvas').screenshot()
+  assert.ok(await page.evaluate(async encoded=>{
+    const bytes=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0))
+    const bitmap=await createImageBitmap(new Blob([bytes],{type:'image/png'}))
+    const ctx=new OffscreenCanvas(bitmap.width,bitmap.height).getContext('2d')
+    ctx.drawImage(bitmap,0,0)
+    const {data}=ctx.getImageData(0,0,bitmap.width,bitmap.height)
+    let hot=0,cool=0
+    for(let i=0;i<data.length;i+=4){
+      if(data[i]>205&&data[i+1]<130&&data[i+2]<75)hot++
+      if(data[i]<65&&data[i+1]>150&&data[i+2]>150)cool++
+    }
+    return hot>20&&cool>100
+  },image.toString('base64')))
+  await page.locator('.heat-scale input').press('Home')
+  assert.equal(await page.locator('.heat-scale output').innerText(),'1%')
+  await click('[data-side="before"]')
+  await page.locator('[data-side="before"][aria-pressed=true]').waitFor()
+  await click('[data-mode="scope"]')
+  await click('.heat-only')
+  await click('.heat-item[data-id="Ring@1"]')
+  assert.match(await page.locator('.heat-readout').innerText(),/Ring@1/)
+  await page.setViewportSize({width:390,height:844})
+  assert.ok(await page.locator('#dialog-body').evaluate(n=>n.scrollWidth<=n.clientWidth))
+  await page.setViewportSize({width:1390,height:862})
+  await click('.heat-foot button')
+  await page.locator('.pair canvas').nth(1).waitFor()
+  await click('#close')
+  assert.equal(await page.locator('.part.out').getAttribute('data-piece'),'Grip@1')
+  await click('#putback')
   await click('#open')
   await page.setInputFiles('#glb-file',{name:'renamed.glb',mimeType:'model/gltf-binary',buffer:bytes})
   await click('#dialog-body .primary')
@@ -200,7 +251,56 @@ try{
   await count(1)
   assert.match(await page.locator('.issue').innerText(),/临时记录/)
   assert.deepEqual(events,[])
-  console.log('Browser checks passed · GLB, 7 views, detach, permissions, delete/add, ZIP, reload, compare, narrow viewport, local requests')
+  const root=await mkdtemp(join(tmpdir(),'meshreview-ui-'))
+  const session=await createReviewSession({root})
+  try{
+    const live=await browser.newPage({viewport:{width:1390,height:862}})
+    live.setDefaultTimeout(10000)
+    live.on('pageerror',e=>events.push(e.message))
+    live.on('request',r=>{if(!r.url().startsWith(session.url)&&!r.url().match(/^(blob:|data:)/))events.push(r.url())})
+    const call=async(name,args)=>(await session.call(name,args)).data
+    const press=text=>live.getByText(text,{exact:true}).click()
+    await live.goto(session.url)
+    await live.locator('#notes-tab').click()
+    await live.setInputFiles('#archive',one.file)
+    await live.locator('.issue').waitFor()
+    assert.equal((await call('list_issues')).issues.length,0)
+    await press('发送给 Agent')
+    await press('确认发送 1 条')
+    await live.getByText('已发送 1 条',{exact:true}).waitFor()
+    const {submission,issues:[{id}]}=await call('list_issues')
+    assert.equal(id,one.review.issues[0].id)
+    await call('reply_issue',{id,submission,text:'请检视镜片中心。'})
+    await writeFile(join(root,'lens.glb'),new Uint8Array(reshapePocket(bytes,false)))
+    const change=await call('publish_revision',{id,submission,file:'lens.glb'})
+    assert.equal(change.published,true)
+    await live.getByText('对比修订版').waitFor()
+    await live.reload()
+    await live.locator('#notes-tab').click()
+    await live.getByText('Agent · 请检视镜片中心。').waitFor()
+    await live.waitForTimeout(400)
+    await live.screenshot({path:'reports/mcp.png'})
+    await press('对比修订版')
+    await press('三维热力图')
+    await live.locator('.heat-max').waitFor()
+    assert.equal(await live.locator('.heat-max').innerText(),'0.052')
+    await live.locator('#close').click()
+    await press('编辑')
+    await live.locator('#note').fill('这条已修改')
+    await live.locator('#save').click()
+    await live.getByText('Agent 持有其他版本').waitFor()
+    assert.equal(await live.locator('.responses').count(),0)
+    await press('管理发送')
+    await press('撤回本批')
+    await live.getByText('MCP · 尚未发送').waitFor()
+    assert.equal((await call('list_issues')).issues.length,0)
+    await live.close()
+    assert.deepEqual(events,[])
+  }finally{
+    await session.close()
+    await rm(root,{recursive:true,force:true})
+  }
+  console.log('Browser checks passed · GLB, 7 views, detach, permissions, delete/add, ZIP, reload, compare, heatmap, narrow viewport, MCP handoff and revision, local requests')
 }finally{
   server.close()
   await browser.close()

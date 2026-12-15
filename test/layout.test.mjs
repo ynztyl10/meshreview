@@ -5,7 +5,7 @@ import { Box2, Box3, OrthographicCamera, Vector2, Vector3 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { frame, grid, park } from '../src/layout.mjs'
 import { inspectModel } from '../src/model.mjs'
-import { assembly, orientation } from '../src/viewer.mjs'
+import { assembly, orientation, comparisonFrame } from '../src/viewer.mjs'
 
 const bytes = await readFile(new URL('../examples/pocket/pocket.glb', import.meta.url))
 const manifest = JSON.parse(await readFile(new URL('../examples/pocket/parts.json', import.meta.url)))
@@ -13,10 +13,10 @@ const { parts } = await inspectModel(bytes, manifest)
 const gltf = await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length), '')
 const { pieces, span } = assembly(gltf, parts)
 
-function cameraFor(plan, rotation, w, h) {
-  const camera = new OrthographicCamera(-w / h, w / h, 1, -1, .001 * span, 60 * span)
+function cameraFor(plan, rotation, w, h, extent = span) {
+  const camera = new OrthographicCamera(-w / h, w / h, 1, -1, .001 * extent, 60 * extent)
   camera.quaternion.copy(rotation)
-  camera.position.set(0, 0, 6 * span).applyQuaternion(rotation).add(plan.target)
+  camera.position.set(0, 0, 6 * extent).applyQuaternion(rotation).add(plan.target)
   camera.zoom = plan.zoom
   camera.updateProjectionMatrix()
   camera.updateMatrixWorld()
@@ -30,6 +30,18 @@ function boxFor(piece, camera, offset = new Vector3()) {
   assert.ok(view.containsBox(box), piece.id + ' outside camera frustum')
   return box
 }
+
+test('heatmap framing keeps both versions inside the same frustum after a 20x rescale and translation', () => {
+  const shift = new Vector3(80, 4, -180)
+  const revised = pieces.map(({id, corners}) => ({
+    id, corners:corners.map(corner => corner.clone().multiplyScalar(20).add(shift))
+  }))
+  const both = comparisonFrame(pieces, revised)
+  const rotation = orientation('iso')
+  const plan = frame(both.pieces, rotation, new Map(), 800, 500)
+  const camera = cameraFor(plan, rotation, 800, 500, both.span)
+  for (const part of [...pieces, ...revised]) boxFor(part, camera)
+})
 
 // CSS canvas sizes for the desktop and narrow browser regression viewports.
 for (const [w, h] of [[1045, 660], [378, 337]]) {

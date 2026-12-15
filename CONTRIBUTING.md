@@ -11,19 +11,21 @@ npm run example
 npm run bundle
 ```
 
-`npm test` 使用 Node 自带的测试器，检查零件归属、共享资源、授权、导入导出、HTTP 和命令行。示例文件由生成器重建，提交样例变动前请复查生成器及两份输出。
+`npm test` 使用 Node 自带的测试器，检查零件归属、共享资源、授权、导入导出、HTTP、命令行、MCP stdio 会话和双向距离。热力图测试包含与逐三角面穷举结果的对照。示例文件由生成器重建，提交样例变动前请复查生成器及两份输出。
 
 在源码目录运行 `npm run bundle` 会从同一份 Skill 和运行程序生成独立 Skill ZIP 与源码 ZIP，并写入只含本次两个下载文件的 `dist/SHA256SUMS`。前者仅带启动、检视和交接所需的文件。新增文件后请核对 `tools/bundle.mjs` 的清单。用全新目录验证解压安装，避免混入已有依赖。npm 的 tgz 不含完整源码锁文件，重新打包请用源码 ZIP。
 
-浏览器回归可额外安装 Playwright。开发验证使用 1.56.1，工作台运行时无需 Playwright。
+浏览器回归可额外安装 Playwright。开发验证使用 1.62.1，工作台运行时无需 Playwright。
 
 ```sh
-npm install --no-save --package-lock=false playwright@1.56.1
+npm install --no-save --package-lock=false playwright@1.62.1
 npx playwright install chromium
 npm run check:browser
 ```
 
 有现成工具时，`PLAYWRIGHT_MODULE` 可设为 Playwright 的模块 URL，`CHROME_PATH` 可设为 Chromium 可执行文件路径。测试在随机本机端口运行，使用独立浏览器上下文，截图放在 `reports/`。GPU 或软件渲染需支持 WebGL 2。
+
+浏览器用例会读取渲染截图的像素，确认热力图出现冷热两种区域，切换方向、色阶和过滤后仍保留主舞台拆件状态。另开一次本机 MCP 会话验证主动发送、回复、修订回传、刷新、编辑和撤回。所有输入来自内置相机和临时目录。
 
 ## 变更约定
 

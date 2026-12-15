@@ -1,6 +1,6 @@
 {
   "name": "meshreview",
-  "version": "0.1.0-alpha.3",
+  "version": "0.2.0-dev.0",
   "private": true,
   "description": "Local GLB inspection, spatial feedback and bounded model comparisons",
   "type": "module",
@@ -32,6 +32,8 @@
     "test/",
     "LICENSE",
     "docs/compare.png",
+    "docs/heatmap.png",
+    "docs/mcp.md",
     "docs/parts.png",
     "README.en.md"
   ],

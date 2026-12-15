@@ -8,13 +8,23 @@ Ask for a blue lens. Get back a blue lens **and an orange ring**. MeshReview sho
 
 MeshReview is a local GLB review tool for people and coding agents. You can point at a seam, attach a photo, and authorize an edit to just one side. The reviewer gets a portable record of the position, camera, assembly state and permitted parts. The alpha interface is in Chinese.
 
-## Give this to an agent
+## In this checkout · 3D heatmaps and MCP
+
+These features require this source tree or a Skill built from it. The linked alpha.3 release predates them. From this checkout run `node bin/meshreview.mjs start --install` and open the returned URL. Choose **版本对比 → 形变热力图** for the camera example, or **三维热力图** after checking your own revision.
+
+![A bulge on the upper right of the locked ring, beside the authorized change to the lens](docs/heatmap.png)
+
+**表面距离** measures each vertex against the other version's nearest triangle on the same part, in assembly space. Switch versions to see the reverse direction at the same angle. Both directions share a scale and an unsigned sampled maximum in model units. Interpolation can miss features between samples. **修改范围** colors whole parts by authorization, including material-only changes. **只看越界** isolates unexpected edits. Unmatched or ambiguous surfaces have no distance value.
+
+For live review, configure a trusted stdio client to run `node /path/to/meshreview/bin/meshreview.mjs mcp`. Call `open_workbench` and use its URL. Save a note and choose **批注 → 发送给 Agent** to share the saved batch, including images. The client may send tool results to a cloud provider. To return revisions, start with `mcp /project/base.glb --parts /project/parts.json --root /project/revisions`. Only relative GLB paths within this directory and changes within one issue's scope are accepted. Replacing a batch clears its replies and revisions. The [MCP guide](docs/mcp.md) includes client JSON and tool arguments.
+
+## Give this to an agent for alpha.3
 
 > From https://github.com/ynztyl10/meshreview download the v0.1.0-alpha.3 Skill ZIP, verify it against SHA256SUMS, unpack it and follow SKILL.md. Start MeshReview locally with my GLB and parts manifest. Use the sample if I supplied no model. Check the reported model and part count and send me the local URL.
 
 An agent with access to your computer and terminal can also use the [repository instructions](AGENTS.md). The portable ZIP includes the runtime. Keep the extracted folder together.
 
-## Run it yourself
+## Run alpha.3 yourself
 
 Use Node.js 22+, npm and a browser with WebGL 2.
 

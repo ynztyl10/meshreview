@@ -16,10 +16,10 @@ function regular(file) {
   if (!stat.isFile()) throw Error('需要文件，不能指定目录')
   return fs.realpathSync(file)
 }
-export function createServer({file,parts}={}) {
+export function createServer({file,parts,agent}={}) {
   const assets = new Map()
-  const set=(url,src)=>assets.set(url,regular(src))
-  for(const name of ['index.html','app.mjs','style.css','storage.mjs','icons.mjs']){
+  const set=(url,src)=>assets.set(url,Buffer.isBuffer(src)?src:regular(src))
+  for(const name of ['index.html','app.mjs','style.css','storage.mjs','icons.mjs','heat.mjs','agent.mjs']){
     set(name==='index.html'?'/':'/'+name,path.join(root,'web',name))
   }
   for(const name of fs.readdirSync(path.join(root,'src'))){
@@ -28,22 +28,30 @@ export function createServer({file,parts}={}) {
   for(const name of ['three.core.js','three.module.js']) set('/three/'+name,path.join(three,name))
   const addons=path.resolve(three,'../examples/jsm')
   const fallback = !file
-  set('/model.glb',file||demo.file)
-  if(parts||fallback)set('/parts.json',parts||demo.parts)
-  const init = JSON.stringify({name:path.basename(file||demo.file),sample:fallback,manifest:assets.has('/parts.json')})
+  // MCP keeps the exact source buffers that were inspected, even when disk files change.
+  set('/model.glb',agent?.modelBytes??(file||demo.file))
+  if(parts||fallback)set('/parts.json',agent?.partsBytes??(parts||demo.parts))
+  const init = JSON.stringify({name:path.basename(file||demo.file),sample:fallback,
+    manifest:assets.has('/parts.json'),agent:agent?.boot})
   const server=http.createServer((req,res)=>{
     const send=(status,msg='')=>{res.statusCode=status;res.end(msg)}
-    const host='127.0.0.1:'+server.address().port
+    const host='127.0.0.1:'+req.socket.localPort
     res.setHeader('Cache-Control','no-store')
     res.setHeader('X-Content-Type-Options','nosniff')
     res.setHeader('Cross-Origin-Resource-Policy','same-origin')
     res.setHeader('Referrer-Policy','no-referrer')
-    res.setHeader('Content-Security-Policy',"default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self' 'sha256-R6boo7iL+7+rSbZItZXrjz8VNp4zvZHtM9x+eRGKWQE='; img-src 'self' blob: data:; connect-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; worker-src 'none'")
+    res.setHeader('Content-Security-Policy',"default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self' 'sha256-R6boo7iL+7+rSbZItZXrjz8VNp4zvZHtM9x+eRGKWQE='; img-src 'self' blob: data:; connect-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; worker-src 'self'")
     const entry=req.url.split('?')[0]==='/' && req.headers['sec-fetch-mode']==='navigate'
     if(req.headers.host!==host || (req.headers.origin&&req.headers.origin!=='http://'+host) ||
         (req.headers['sec-fetch-site']==='cross-site'&&!entry))return send(403)
-    if(!['GET','HEAD'].includes(req.method))return send(405)
     const url=req.url.split('?')[0]
+    if(agent&&url.startsWith('/agent/')){
+      if(req.headers['x-meshreview-token']!==agent.boot.token ||
+          (req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin') ||
+          (req.method==='POST'&&req.headers.origin!=='http://'+host))return send(403)
+      return agent.handle(req,res).catch(()=>send(500))
+    }
+    if(!['GET','HEAD'].includes(req.method))return send(405)
     if(url==='/boot.json'){
       res.setHeader('Content-Type',types['.json'])
       return send(200,init)
@@ -59,11 +67,12 @@ export function createServer({file,parts}={}) {
     }
     if(!src)return send(404)
     try{
-      const length=fs.statSync(src).size
+      const length=Buffer.isBuffer(src)?src.length:fs.statSync(src).size
       const type=types[path.extname(url==='/'?'index.html':url)]||'application/octet-stream'
       res.setHeader('Content-Type',type)
       res.setHeader('Content-Length',length)
       if(req.method==='HEAD')return send(200)
+      if(Buffer.isBuffer(src))return send(200,src)
       const stream=fs.createReadStream(src)
       stream.on('error',()=>res.destroy())
       res.on('close',()=>stream.destroy())
