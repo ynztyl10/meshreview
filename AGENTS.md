@@ -10,4 +10,6 @@ node bin/meshreview.mjs start --install
 
 接手 ZIP、核对修改或处理安装错误时，读 [Skill](skills/meshreview/SKILL.md)。独立 Skill 包使用同级 `SKILL.md`。原始 ZIP 直接传给 `review` 或 `diff`。标记命中只提供位置，授权按单条 `allowedIds` 和用户要求的交集执行。不要上传模型或替用户确认视觉效果。
 
-开发者可运行 `npm test`。修改查看器或批注行为时另见 [浏览器回归](CONTRIBUTING.md)。
+如果用户要实时交接且已连接 MeshReview MCP，调用 `open_workbench` 复用本次会话。用户通过「发送给 Agent」主动提交后，用 `list_issues` 和 `get_issue` 读取。回复或回传修订时核对同一条批注及其 `submission`。需要接入时见 [MCP 配置](docs/mcp.md)。请勿擅自修改全局配置。
+
+检查形变时，在「版本对比」选择批注和修订版，再打开「三维热力图」。相机示例可直接试「形变热力图」。开发者用 `npm run test:coverage` 检查核心分支覆盖率。修改查看器或批注行为时按 [浏览器回归](CONTRIBUTING.md) 运行 `npm run check:browser`。

@@ -5,7 +5,9 @@ import { inspectModel } from '/src/model.mjs'
 import { compareModels } from '/src/diff.mjs'
 import { createIssue, buildReview, validateReview, toMarkdown } from '/src/review.mjs'
 import { exportZip, importZip } from '/src/archive.mjs'
-import { recolorPocket } from '/src/demo.mjs'
+import { recolorPocket, reshapePocket } from '/src/demo.mjs'
+import { heatPanel } from './heat.mjs'
+import { connectAgent } from './agent.mjs'
 
 const $ = id => document.getElementById(id)
 const all = selector => [...document.querySelectorAll(selector)]
@@ -25,9 +27,21 @@ const p=(text,cls='')=>el('p',cls,text)
 const row=(...buttons)=>el('div','actions-row',...buttons)
 const close=()=>$('modal').close()
 $('close').onclick=close
+let cleanup
+function disposeDialog(){
+  cleanup?.()
+  cleanup=null
+}
+$('modal').onclose=()=>{
+  if($('modal').open)return
+  disposeDialog()
+  $('dialog-body').replaceChildren()
+}
 function dialog(title,...items){
+  disposeDialog()
   $('dialog-title').textContent=title
   $('dialog-body').replaceChildren(...items)
+  $('dialog-body').scrollTop=0
   if(!$('modal').open)$('modal').showModal()
 }
 let timer
@@ -42,7 +56,7 @@ function error(e){
   else notify(e.message)
 }
 
-let viewer,model,manifest,sampleBytes,review,images,revision,loading=false,persist=true
+let viewer,model,manifest,baseBytes,sampleBytes,review,images,revision,agent,loading=false,persist=true
 const temporaryReviews=new Map()
 let selected=null,active=null,draft=null,marking=false,expanded=null,saving=false
 let rows=[],pins=[],urls=[],refURL=null
@@ -214,6 +228,7 @@ function renderNotes(){
       button('复制给 Agent',()=>copyIssue(i)),button('删除',()=>removeIssue(i),'danger')))
     $('notes').append(card)
   })
+  agent?.sync(review,images,persist?revision:undefined)
   renderPins()
 }
 function showReference(blob){
@@ -445,24 +460,32 @@ async function previewPair(container,bytes,after,demo){
     canvas.remove()
   }
 }
-function comparison(){
+function comparison(proposal){
+  function show(title,...items){
+    if(!proposal)return dialog(title,...items)
+    dialog(title+' · '+proposal.sha.slice(0,8),...items)
+    cleanup=proposal.watch(reason=>{
+      if($('modal').open)dialog(reason,p('已停止显示旧修订。请回到批注面板核对当前版本。'),
+        row(button('回到批注',close,'primary')))
+    })
+  }
   const scope=el('select')
   scope.id='scope'
   scope.add(new Option('全部锁定',''))
   issues().forEach((i,n)=>scope.add(new Option('#'+(n+1)+'　'+(i.allowedIds.join('、')||'只读')+' · '+i.note.slice(0,32),i.id)))
-  scope.value=active||''
+  scope.value=proposal?.id||active||''
   const file=fileInput('.glb','candidate-file')
   const check=button('检查改动',()=>run(),'primary')
   async function run(example){
-    const demo=typeof example==='boolean'
-    if(!demo&&!file.files.length){file.click();return}
-    const base=model, candidate=file.files[0], issue=issues().find(i=>i.id===scope.value)
+    const demo=example!==undefined
+    if(!demo&&!proposal&&!file.files.length){file.click();return}
+    const base=model, candidate=proposal||file.files[0], issue=issues().find(i=>i.id===scope.value)
     const allowed=demo?['Glass@1']:issue?.allowedIds||[]
     const mapping=manifest?{...manifest}:null
     if(mapping)delete mapping.modelSha256
     check.disabled=true
     try{
-      const bytes=demo?recolorPocket(sampleBytes,example):await candidate.arrayBuffer()
+      const bytes=example==='bulge'?reshapePocket(sampleBytes):demo?recolorPocket(sampleBytes,example):await candidate.arrayBuffer()
       const after=await inspectModel(bytes,mapping)
       const result=await compareModels(base,after,allowed)
       if(!$('modal').open||!check.isConnected)return
@@ -474,7 +497,18 @@ function comparison(){
       })
       if(result.uncertain.length)report.push(p('对应关系需复核　'+result.uncertain.join('、'),'alert'))
       const pair=el('div','pair',p('正在生成同视角预览…'))
-      dialog('对比结果 · '+result.changed.length+(base.explicit?' 件变化':' 个节点变化'),
+      const heat=()=>{
+        const panel=heatPanel({
+          before:{model:base,bytes:baseBytes,surfaces:viewer.surfaces,frame:viewer.framing()},after:{model:after,bytes},result,back:summary
+        })
+        show('三维差异热力图',panel.node)
+        const unwatch=cleanup
+        cleanup=()=>{unwatch?.();panel.dispose()}
+        panel.start()
+      }
+      const showHeat=button('三维热力图',heat,'accent')
+      showHeat.disabled=true
+      const summary=()=>show('对比结果 · '+result.changed.length+(base.explicit?' 件变化':' 个节点变化'),
         p(demo?'示例任务 · 只允许修改镜片 Glass@1':base.name+' → '+candidate.name+'　'+(allowed.length?'允许修改 '+allowed.join('、'):'全部锁定')),
         ...(report.length?[pair]:[]),
         p(!result.ok?[
@@ -482,15 +516,25 @@ function comparison(){
           result.uncertain.length?'有 '+result.uncertain.length+' 项需要复核':''
         ].filter(Boolean).join('，'):report.length?'变更在授权范围内':'未检测到零件变化',result.ok?'ok':'alert'),
         ...report,p(base.explicit?'此检查只核对修改范围，仍需人工确认修复效果。':'无清单时仅比较网格节点，不能确认实体零件归属。'),
-        row(button('重新对比',comparison),button('完成',close,'primary')))
-      if(report.length)await previewPair(pair,bytes,after,demo)
-    }catch(e){if(check.isConnected&&$('modal').open)dialog('无法核对版本',p(e.message,'alert'),row(button('重新选择',comparison)))}
+        row(button('重新对比',()=>comparison()),...(report.length?[showHeat]:[]),button('完成',close,'primary')))
+      summary()
+      if(report.length){
+        await previewPair(pair,bytes,after,demo)
+        showHeat.disabled=false
+        if(example==='bulge'&&pair.isConnected&&$('modal').open)heat()
+      }
+    }catch(e){if(check.isConnected&&$('modal').open)dialog('无法核对版本',p(e.message,'alert'),row(button('重新选择',()=>comparison())))}
     finally{check.disabled=false}
+  }
+  if(proposal){
+    check.disabled=true
+    show('正在核对 Agent 修订版',p(proposal.name),check)
+    return run()
   }
   dialog('版本对比',p('将修订版与 '+model.name+' 对照。检查几何、材质、层级和变换。每次只采用一条批注的授权。'),
     ...field('修改范围',scope),...field('修订版 GLB',file),row(check))
   if(sampleBytes)$('dialog-body').append(el('div','demo',p('体验示例 · 只授权修改镜片'),
-    row(button('只改镜片',()=>run(false)),button('误改了外圈',()=>run(true)))))
+    row(button('只改镜片',()=>run(false)),button('误改了外圈',()=>run(true)),button('形变热力图',()=>run('bulge'),'accent'))))
 }
 function openModel(){
   const file=fileInput('.glb','glb-file'),parts=fileInput('.json','parts-file')
@@ -505,7 +549,7 @@ function openModel(){
     ...field('模型 GLB',file),...field('零件清单 JSON（可选）',parts),row(button('载入启动模型',()=>{close();boot()}),load))
 }
 
-async function mount(name,bytes,mapping,sample){
+async function mount(name,bytes,mapping,sample,connection){
   if(cantLeave())return
   loading=true
   lock()
@@ -517,7 +561,10 @@ async function mount(name,bytes,mapping,sample){
     if(!saved)try{saved=await db.read(next)}catch{local=false}
     const data=saved?validateReview(saved.review,next):buildReview(next,[])
     await viewer.load(bytes,next.parts)
+    agent?.dispose()
+    agent=connectAgent(connection,next,{dialog,p,button,row,close,notify,error,comparison})
     model=next
+    baseBytes=bytes
     sampleBytes=sample?bytes:null
     manifest=mapping
     review=data
@@ -557,7 +604,7 @@ async function boot(){
     }
     const options=await (await get('/boot.json')).json()
     await mount(options.name,await (await get('/model.glb')).arrayBuffer(),
-      options.manifest?await (await get('/parts.json')).json():null,options.sample)
+      options.manifest?await (await get('/parts.json')).json():null,options.sample,options.agent)
   }catch(e){error(e);if(!model)$('busy').textContent=e.message}
 }
 function onFile(id,action){
@@ -585,7 +632,7 @@ onFile('archive',importReview)
 $('open').onclick=openModel
 $('export').onclick=exportReview
 $('import').onclick=()=>$('archive').click()
-$('compare').onclick=comparison
+$('compare').onclick=()=>comparison()
 $('parts-tab').onclick=()=>tab(false)
 $('notes-tab').onclick=()=>tab(true)
 $('inspect').onclick=()=>mode(false)
@@ -605,7 +652,8 @@ for(const b of all('[data-color]'))b.onclick=()=>viewer?.setBackground(b.dataset
 $('help').onclick=()=>dialog('使用 MeshReview',
   p('拖动旋转，右键拖动平移，滚轮缩放。按 F 让模型适合画面。单击零件拆出，再点一次装回。全部展开后，点击只选中该件。'),
   p('按 P 后点击表面，填写说明并勾选允许修改的零件。只定位不勾选时，整模型锁定。点击已保存的批注可还原视角。'),
-  p('导出 ZIP 与协作者交接。拿到修订版后，选择「版本对比」检查指定批注的修改范围。模型与参考图不会自动发送。'),
+  p('导出 ZIP 与协作者交接。MCP 会话中也可在批注面板主动发送。保存批注时不会自动发送。'),
+  p('用「版本对比」核对单条批注，打开「三维热力图」查看形变或修改范围。表面距离按装配位置采样，切换原版和修订版可查看两个方向。'),
   p('批注按模型和零件清单内容保存在此浏览器。清除网站数据或换电脑前请导出备份。'),
   row(button('知道了',close,'primary')))
 document.addEventListener('keydown',event=>{

@@ -5,25 +5,31 @@
 ## 本地验证
 
 ```sh
-npm ci
-npm test
+npm ci --ignore-scripts
+npm run test:coverage
 npm run example
 npm run bundle
 ```
 
-`npm test` 使用 Node 自带的测试器，检查零件归属、共享资源、授权、导入导出、HTTP 和命令行。示例文件由生成器重建，提交样例变动前请复查生成器及两份输出。
+`npm test` 使用 Node 自带的测试器，检查零件归属、共享资源、授权、导入导出、HTTP、命令行、MCP stdio 会话和双向距离。热力图测试包含与逐三角面穷举结果的对照。示例文件由生成器重建，提交样例变动前请复查生成器及两份输出。
 
 在源码目录运行 `npm run bundle` 会从同一份 Skill 和运行程序生成独立 Skill ZIP 与源码 ZIP，并写入只含本次两个下载文件的 `dist/SHA256SUMS`。前者仅带启动、检视和交接所需的文件。新增文件后请核对 `tools/bundle.mjs` 的清单。用全新目录验证解压安装，避免混入已有依赖。npm 的 tgz 不含完整源码锁文件，重新打包请用源码 ZIP。
 
-浏览器回归可额外安装 Playwright。开发验证使用 1.56.1，工作台运行时无需 Playwright。
+CI 在 Node.js 22 和 24 上运行 `npm run test:coverage`。它运行与 `npm test` 相同的测试，对 `src/diff.mjs`、`src/heatmap.mjs`、`bin/bridge.mjs` 和 `bin/mcp.mjs` 逐文件检查分支覆盖率。任一文件低于 90% 或缺少记录时检查失败。此报告只统计由 Node 加载的模块，网页与 Worker 的行为通过独立的 Chromium 作业验证。
+
+浏览器测试的依赖单独锁定在 `test/package-lock.json`，无需给本机工作台或 Skill 安装 Playwright。已安装系统浏览器时可跳过下载并指定 `CHROME_PATH`。
 
 ```sh
-npm install --no-save --package-lock=false playwright@1.56.1
-npx playwright install chromium
+npm ci --prefix test --ignore-scripts
+node test/node_modules/playwright/cli.js install --only-shell chromium
 npm run check:browser
 ```
 
 有现成工具时，`PLAYWRIGHT_MODULE` 可设为 Playwright 的模块 URL，`CHROME_PATH` 可设为 Chromium 可执行文件路径。测试在随机本机端口运行，使用独立浏览器上下文，截图放在 `reports/`。GPU 或软件渲染需支持 WebGL 2。
+
+浏览器用例检查热力图升温区域、调节色阶后的像素变化、旋转后切换版本的投影位置、过滤后的实际可见性与点选。MCP 会话覆盖两个标签页的授权冲突、同名修订替换、断线编辑和撤回。所有输入来自内置相机和临时目录。
+
+提交修复时请写明旧版复现方式、对应的回归用例和仍未验证的场景。评审时优先核对授权边界、修订身份与实际渲染结果。自动化测试记录与独立代码评审意见分开记录。
 
 ## 变更约定
 

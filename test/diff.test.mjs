@@ -18,6 +18,10 @@ function fixture(edit = () => {}) {
     materials:[{pbrMetallicRoughness:{baseColorFactor:[1,0,0,1]}}]
   }
   edit(g,bin)
+  return glb(g,bin)
+}
+
+function glb(g,bin) {
   const bytes = Buffer.from(JSON.stringify(g))
   const padding = Buffer.alloc((4-bytes.length%4)%4,32)
   const j = bytes.length+padding.length
@@ -25,6 +29,144 @@ function fixture(edit = () => {}) {
   return Buffer.concat([words([0x46546c67,2,28+j+bin.length,j,0x4e4f534a]),bytes,padding,words([bin.length,0x004e4942]),bin])
 }
 const inspect = edit => inspectModel(fixture(edit))
+
+test('position bounds must match the decoded values at float32 precision', async () => {
+  const bounded = (min,max) => inspect((g,bin) => {
+    bin.writeFloatLE(.1,12)
+    Object.assign(g.accessors[0],{min,max})
+  })
+  const low = [0,0,0], high = [.1,1,0]
+  await bounded(low,high)
+  for (const invalid of [null, undefined, [0,0], ['0',0,0], [0,0,1], [-1,0,0]]) {
+    await assert.rejects(bounded(invalid,high), /顶点边界/)
+  }
+  await assert.rejects(bounded(low,[.2,1,0]), /顶点边界/)
+})
+
+test('quantized bounds use raw signed values and ignore interleaved padding', async () => {
+  const quantized = min => inspect((g,bin) => {
+    g.extensionsUsed = ['KHR_mesh_quantization']
+    g.bufferViews[0].byteStride = 8
+    Object.assign(g.accessors[0], {componentType:5122,normalized:true,min,max:[4,5,6]})
+    bin.set(new Uint8Array(new Int16Array([-1,-2,-3,99, 4,5,6,99, 0,0,0,99]).buffer))
+  })
+  await quantized([-1,-2,-3])
+  await assert.rejects(quantized([-1,-2,-3.1]), /顶点边界/)
+})
+
+// Two pieces share interleaved position and color streams, but normally draw
+// disjoint triangles. Both sets of indices address the original six rows.
+function sharedModel({z=0, red=0, overlap=false, reverse=false, unused=false}={}) {
+  const rows = [[0,0,z],[1,0,0],[0,1,0],[3,0,0],[4,0,0],[3,1,0]]
+  if (unused) rows.push([2,0,0])
+  const length = rows.length*16, bin = Buffer.alloc(length+8)
+  rows.forEach((xyz,i) => xyz.forEach((value,k) => bin.writeFloatLE(value,i*16+k*4)))
+  bin[12] = red
+  bin.set([0,1,2,0,overlap?0:3,reverse?5:4,reverse?4:5,0],length)
+  const g = {
+    asset:{version:'2.0'}, scenes:[{nodes:[0,1]}], nodes:[{name:'A',mesh:0},{name:'B',mesh:1}],
+    buffers:[{byteLength:bin.length}],
+    bufferViews:[{buffer:0,byteLength:length,byteStride:16},{buffer:0,byteOffset:length,byteLength:8}],
+    accessors:[
+      {bufferView:0,type:'VEC3',componentType:5126,count:rows.length,min:[0,0,0],max:[4,1,z]},
+      {bufferView:0,byteOffset:12,type:'VEC4',componentType:5121,normalized:true,count:rows.length},
+      ...[0,4].map(byteOffset=>({bufferView:1,byteOffset,type:'SCALAR',componentType:5121,count:3}))
+    ],
+    meshes:[2,3].map(indices=>({primitives:[{attributes:{POSITION:0,COLOR_0:1},indices}]}))
+  }
+  return inspectModel(glb(g,bin),{parts:['A','B']})
+}
+
+test('indexed parts fingerprint only the vertices they reference across all attributes', async () => {
+  const base = await sharedModel()
+  for (const edit of [{z:.25},{red:255}]) {
+    const result = await compareModels(base,await sharedModel(edit),['A'])
+    assert.deepEqual(result,{ok:true,changed:[{id:'A',fields:['geometry']}],unexpected:[],uncertain:[]})
+    const both = await compareModels(await sharedModel({overlap:true}),await sharedModel({overlap:true,...edit}),['A'])
+    assert.deepEqual(both.unexpected,['B'])
+  }
+  assert.deepEqual((await compareModels(base,await sharedModel({unused:true}))).changed,[])
+  assert.deepEqual((await compareModels(base,await sharedModel({reverse:true}),['A'])).unexpected,['B'])
+})
+
+test('position validation reads offset and stride, ignoring interleaved padding', async () => {
+  const interleaved = z => fixture((g,bin) => {
+    g.bufferViews[0] = {buffer:0, byteLength:48, byteStride:16}
+    g.accessors[0].byteOffset = 4
+    g.accessors[1] = {...g.accessors[0]}
+    // Each row starts with unused bytes. The last component is outside the first 36 bytes.
+    for (let i=0;i<3;i++) bin.writeFloatLE(NaN,16*i)
+    bin.writeFloatLE(z,44)
+  })
+  await inspectModel(interleaved(0))
+  await assert.rejects(inspectModel(interleaved(-Infinity)), /顶点坐标/)
+})
+
+test('interleaved positions must fit the complete rows read by GLTFLoader', async () => {
+  const rows = (offset, length) => inspect(g => {
+    g.bufferViews[0] = {buffer:0, byteLength:length, byteStride:16}
+    g.accessors[0].byteOffset = offset
+  })
+  await rows(0, 48)
+  await rows(20, 64) // start in the second row, after four bytes of padding
+  await assert.rejects(rows(0, 44), /交错/)
+  await assert.rejects(rows(8, 56), /交错/)
+})
+
+test('positions must be aligned VEC3 floats or use mesh quantization', async () => {
+  await assert.rejects(inspect(g => { g.accessors[0].normalized = true }), /顶点/)
+  await assert.rejects(inspect(g => { g.accessors[0].componentType = 5122 }), /顶点/)
+  await assert.rejects(inspect(g => {
+    g.extensionsUsed = ['KHR_mesh_quantization']
+    g.accessors[0].componentType = 5125
+  }), /顶点/)
+  await assert.rejects(inspect(g => {
+    g.accessors[0].byteOffset = 1
+    g.bufferViews[0].byteLength = 40
+  }), /访问器/)
+})
+
+test('index validation uses unsigned values, accessor offsets and per-primitive vertex counts', async () => {
+  await assert.rejects(inspect((g,bin) => { bin[74] = 3 }), /索引越界/)
+  await assert.rejects(inspect(g => { g.accessors[2].normalized = true }), /索引类型/)
+  const shared = last => inspect((g,bin) => {
+    g.bufferViews[0].byteLength = 48
+    g.accessors[0].count = 4
+    g.accessors[1].bufferView = 0
+    g.bufferViews[2] = {buffer:0, byteOffset:48, byteLength:16}
+    Object.assign(g.accessors[2], {componentType:5125, byteOffset:4})
+    bin.writeUInt32LE(0x80000000,48)
+    bin.writeUInt32LE(0,52)
+    bin.writeUInt32LE(1,56)
+    bin.writeUInt32LE(last,60)
+  })
+  await shared(2)
+  await assert.rejects(shared(3), /索引越界/)
+  await assert.rejects(shared(0x80000000), /索引越界/)
+})
+
+test('quantized triangle strips and fans allow four elements but never fewer than three', async () => {
+  const primitive = (mode, count, indexed) => inspect((g,bin) => {
+    g.extensionsRequired = g.extensionsUsed = ['KHR_mesh_quantization']
+    Object.assign(g.accessors[0], {componentType:5122, normalized:true, count:indexed ? 4 : count})
+    g.bufferViews[0].byteStride = 8
+    const p = g.meshes[0].primitives[0]
+    p.mode = mode
+    if (indexed) {
+      g.bufferViews[2].byteLength = 4
+      bin[75] = 3
+      g.accessors[2].count = count
+      delete g.meshes[1].primitives[0].indices
+    } else delete p.indices
+  })
+  for (const indexed of [true,false]) {
+    await assert.rejects(primitive(4,4,indexed), /三角网格不完整/)
+    for (const mode of [5,6]) {
+      await primitive(mode,4,indexed)
+      await assert.rejects(primitive(mode,2,indexed), /三角网格不完整/)
+    }
+  }
+})
 
 test('a local edit is allowed only for the designated instance', async () => {
   const before = await inspect()
