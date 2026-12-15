@@ -1,3 +1,4 @@
+/** @satisfies {Record<import('./error-schema.mjs').ErrorCode, string>} */
 export const en = {
   AGENT_DISCONNECTED: 'MCP connection lost',
   ARGUMENT_RANGE: '{0} must be an integer from {1} to {2}.',
@@ -31,6 +32,7 @@ export const en = {
   GLB_EMPTY_MESH: 'The mesh has no primitives.',
   GLB_EMPTY_SCENE: 'The scene contains no meshes.',
   GLB_EXTENSION: 'Unsupported extension {0}. Export an uncompressed static GLB.',
+  GLB_EXTENSION_LIST: 'GLB extension declarations must be arrays of non-empty names.',
   GLB_EXTERNAL_BUFFER: 'Export a self-contained GLB without external buffers.',
   GLB_HEADER: 'Select a complete GLB 2.0 file.',
   GLB_IMAGE: 'Only embedded PNG and JPEG images are supported.',
@@ -50,6 +52,7 @@ export const en = {
   GLB_TRANSFORM_CONFLICT: 'A node cannot specify both a matrix and component transforms.',
   HIDDEN_MARKER: 'Adjust the camera to bring the marker into view.',
   HIT_PART_MISMATCH: 'The hit node does not belong to this part.',
+  INPUT_READ_FAILED: 'Cannot read {0}. System call {1} failed ({2}).',
   INSTALL_FAILED: 'Installation failed. Check npm, network access, the cache and directory permissions.',
   INVALID_CAMERA: 'Invalid camera state.',
   INVALID_DIGEST: 'Invalid model or manifest digest.',

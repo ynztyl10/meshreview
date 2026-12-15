@@ -299,6 +299,30 @@ test('browser ZIP wakes stdio and the exact issue can receive a reply and a boun
   assert.equal(missing.result.isError, true)
   assert.equal(unpack(missing.result).code, 'REVISION_UNREADABLE')
   assert.ok(!unpack(missing.result).error.includes(root))
+  // The same malformed GLB must yield the same safe diagnostic on all transports.
+  const malformed = Buffer.from(await readFile(demo.file))
+  const end = 20 + malformed.readUInt32LE(12)
+  const gltf = JSON.parse(malformed.subarray(20,end))
+  gltf.extensionsUsed = [{name:'private-metadata'}]
+  const json = Buffer.from(JSON.stringify(gltf))
+  const padding = Buffer.alloc((4-json.length%4)%4,32)
+  const bytes = Buffer.concat([malformed.subarray(0,20),json,padding,malformed.subarray(end)])
+  bytes.writeUInt32LE(bytes.length,8)
+  bytes.writeUInt32LE(json.length+padding.length,12)
+  const broken = join(root,'broken.glb')
+  await writeFile(broken,bytes)
+  const rejected = await c.request('tools/call', {
+    name:'publish_revision',arguments:{id,submission,file:'broken.glb'}
+  })
+  assert.equal(rejected.result.isError,true)
+  const diagnostic = unpack(rejected.result)
+  assert.equal(diagnostic.code,'GLB_EXTENSION_LIST')
+  assert.ok(!JSON.stringify(diagnostic).includes('private-metadata'))
+  for (const args of [['start',broken], ['diff',demo.file,broken]]) {
+    const result = spawnSync(process.execPath,[cli,...args],{encoding:'utf8',timeout:5000})
+    assert.equal(result.status,1,result.stderr)
+    assert.deepEqual(JSON.parse(result.stderr),{ok:false,...diagnostic})
+  }
   const file = '镜片 v2.glb'
   const revised = Buffer.from(recolorPocket(await readFile(demo.file)))
   await writeFile(join(root, file), revised)

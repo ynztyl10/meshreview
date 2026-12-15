@@ -46,6 +46,10 @@ Open the returned `url` and keep the `session` value. The first install needs an
 
 For an invalid port, the CLI writes `{"ok":false,"code":"INVALID_PORT","error":"Specify an integer port between 0 and 65535."}` to stderr with English diagnostics enabled. Branch on `code` and display `error`. Parameterized errors include `args`. Exit status 2 still indicates an out-of-scope change or a result requiring review.
 
+For `INPUT_READ_FAILED`, `args` contains the input role (`baseModel`, `revisionModel`, `manifest` or `review`), system call and system error code. The diagnostic omits local paths.
+
+When upgrading, omit `--parts` for node-only inspection. A supplied manifest must be a JSON object. UTF-8 BOMs are accepted. Replace manifests containing only `null` by omitting the option.
+
 Set `MESHREVIEW_LANG=en` for CLI and MCP diagnostics. Append `?lang=en` to the workbench URL for English error messages. The default is Chinese. The rest of the interface, help and handoff reports keep their original language.
 
 ## Review your own files

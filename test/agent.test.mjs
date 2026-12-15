@@ -59,7 +59,7 @@ test('doctor and help work before installing any dependency',async t=>{
     await copyFile(new URL('../bin/'+file,import.meta.url),join(cwd,'bin',file))
   }
   await mkdir(join(cwd,'src'))
-  for (const file of ['errors.mjs','en.mjs','zh.mjs']) {
+  for (const file of ['errors.mjs','error-schema.mjs','en.mjs','zh.mjs']) {
     await copyFile(new URL('../src/'+file,import.meta.url),join(cwd,'src',file))
   }
   await copyFile(new URL('../package.json',import.meta.url),join(cwd,'package.json'))

@@ -62,3 +62,11 @@ test('rejects malformed, ambiguous, external, compressed and dynamic inputs', as
   await assert.rejects(inspectModel(edit(g=>g.bufferViews[0].byteLength+=1e9)), { code: 'GLB_BUFFER_RANGE' })
   await assert.rejects(inspectModel(edit(g=>g.meshes[0].primitives[0].extensions={KHR_draco_mesh_compression:{}})), { code: 'GLB_EXTENSION' })
 })
+
+test('malformed extension declarations cannot become diagnostic arguments', async () => {
+  for (const field of ['extensionsUsed','extensionsRequired']) {
+    for (const value of [{}, 'invalid', [null], [''], [42], [{name:'sample'}]]) {
+      await assert.rejects(inspectModel(edit(g=>g[field]=value)), {code:'GLB_EXTENSION_LIST'})
+    }
+  }
+})

@@ -1,4 +1,4 @@
-/** @satisfies {Record<keyof typeof import('./en.mjs').en, string>} */
+/** @satisfies {Record<import('./error-schema.mjs').ErrorCode, string>} */
 export const zh = {
   AGENT_DISCONNECTED: 'MCP 连接中断',
   ARGUMENT_RANGE: '{0} 需要为 {1} 至 {2} 的整数',
@@ -32,6 +32,7 @@ export const zh = {
   GLB_EMPTY_MESH: 'GLB 网格没有图元',
   GLB_EMPTY_SCENE: '场景没有可检视的网格',
   GLB_EXTENSION: '不支持该扩展，请导出未压缩的静态 GLB · {0}',
+  GLB_EXTENSION_LIST: 'GLB 扩展声明必须是由非空名称组成的数组。',
   GLB_EXTERNAL_BUFFER: '需要自包含的 GLB 2.0，不可引用外部缓冲区',
   GLB_HEADER: '请选择完整的 GLB 2.0 文件',
   GLB_IMAGE: '只支持在 BIN 中内嵌的 PNG 和 JPEG，不能使用外部图片',
@@ -51,6 +52,7 @@ export const zh = {
   GLB_TRANSFORM_CONFLICT: '节点的矩阵和分量变换冲突',
   HIDDEN_MARKER: '标记被遮挡或在画面外，请先调整视角',
   HIT_PART_MISMATCH: '命中节点与所属零件不匹配',
+  INPUT_READ_FAILED: '无法读取 {0}，系统调用 {1} 失败（{2}）。',
   INSTALL_FAILED: '依赖安装失败。检查 npm、网络、缓存和目录权限。',
   INVALID_CAMERA: '相机状态无效',
   INVALID_DIGEST: '模型或零件清单摘要无效',

@@ -50,6 +50,10 @@ node bin/meshreview.mjs start --install
 
 CLI 输入错误会在标准错误流写入 JSON，例如 `{"ok":false,"code":"INVALID_PORT","error":"端口需要为 0 至 65535 的整数"}`。脚本按 `code` 分支，展示时使用 `error`。带参数的错误还会提供 `args`。退出码 2 仍表示超出授权或需要复核。
 
+读取文件失败时，`INPUT_READ_FAILED` 的 `args` 依次给出文件角色（`baseModel`、`revisionModel`、`manifest` 或 `review`）、系统调用和系统错误码。诊断不包含本机绝对路径。
+
+升级时请注意，未提供清单仍可按节点检视。显式指定的清单必须是 JSON 对象，支持 UTF-8 BOM。之前用 `null` 代表无清单的脚本应省略 `--parts`。
+
 启动 CLI 或 MCP 时设置 `MESHREVIEW_LANG=en` 可查看英文诊断。工作台地址追加 `?lang=en` 可切换错误提示，默认中文。界面、帮助和交接报告沿用原语言。
 
 ## 先试一台九件相机

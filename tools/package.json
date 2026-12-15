@@ -14,6 +14,6 @@
     "check": "npm run lint && npm run types && npm run format -- --check",
     "lint": "cd .. && eslint --config tools/eslint.config.mjs bin src web test tools examples",
     "types": "tsc -p tsconfig.json",
-    "format": "cd .. && prettier --config tools/prettier.json bin/diagnostics.mjs src/errors.mjs src/en.mjs src/zh.mjs src/revision.mjs web/dialog.mjs web/compare.mjs web/language.mjs web/transport.mjs test/errors.test.mjs tools/eslint.config.mjs tools/tsconfig.json tools/package.json"
+    "format": "cd .. && prettier --config tools/prettier.json bin/diagnostics.mjs src/errors.mjs src/error-schema.mjs src/en.mjs src/zh.mjs src/revision.mjs web/dialog.mjs web/compare.mjs web/language.mjs web/transport.mjs test/errors.test.mjs tools/eslint.config.mjs tools/tsconfig.json tools/package.json"
   }
 }

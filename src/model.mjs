@@ -45,7 +45,12 @@ function checkStatic(g) {
       g.meshes?.some(m => m.weights || !Array.isArray(m.primitives) || m.primitives.some(p => !object(p) || p.targets))) {
     invalid('GLB_DYNAMIC')
   }
-  const used = new Set([...(g.extensionsUsed ?? []), ...(g.extensionsRequired ?? [])])
+  const used = new Set()
+  for (const names of [g.extensionsUsed, g.extensionsRequired]) {
+    if (names === undefined) continue
+    if (!Array.isArray(names) || !names.every(clean)) invalid('GLB_EXTENSION_LIST')
+    for (const name of names) used.add(name)
+  }
   // Some exporters omit extensionsUsed. Check the objects as well before loading the GLB.
   for (const obj of [g,...(g.nodes ?? []),...(g.bufferViews ?? []),...(g.meshes ?? []),
     ...(g.meshes ?? []).flatMap(m => m.primitives),...(g.textures ?? []),...(g.materials ?? [])]) {

@@ -11,7 +11,7 @@ const core=[
   'package.json','package-lock.json','LICENSE','THIRD_PARTY.md',
   'bin/meshreview.mjs','bin/runtime.mjs','bin/session.mjs','bin/handoff.mjs',
   'bin/diagnostics.mjs','bin/mcp.mjs','bin/bridge.mjs','docs/mcp.md',
-  'src/errors.mjs','src/en.mjs','src/zh.mjs','src/revision.mjs',
+  'src/errors.mjs','src/error-schema.mjs','src/en.mjs','src/zh.mjs','src/revision.mjs',
   'src/heatmap.mjs','src/heat-render.mjs','src/heat-worker.mjs',
   'src/archive.mjs','src/demo.mjs','src/diff.mjs','src/layout.mjs','src/model.mjs',
   'src/review.mjs','src/server.mjs','src/viewer.mjs','src/visibility.mjs',

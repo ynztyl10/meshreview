@@ -1,6 +1,6 @@
 // One loopback workbench per MCP transport. Nothing here is mounted by normal start.
 import { failure } from '../src/errors.mjs'
-import { diagnostic } from './diagnostics.mjs'
+import { diagnostic, readInput } from './diagnostics.mjs'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { constants, open, readFile, realpath, stat } from 'node:fs/promises'
@@ -62,8 +62,8 @@ export async function createReviewSession({file, parts, port = 0, root} = {}) {
     if (!(await stat(root)).isDirectory()) throw failure('INVALID_ROOT')
   }
   const source = file ?? demo.file
-  const modelBytes = await readFile(source)
-  const partsBytes = !file || parts ? await readFile(parts ?? demo.parts) : null
+  const modelBytes = await readInput('baseModel', () => readFile(source))
+  const partsBytes = !file || parts ? await readInput('manifest', () => readFile(parts ?? demo.parts)) : null
   const manifest = partsBytes ? parseManifest(new TextDecoder().decode(partsBytes)) : null
   const name = path.basename(source)
   const model = { ...await inspectModel(modelBytes, manifest), name }

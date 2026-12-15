@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 import { diagnostic } from '../bin/diagnostics.mjs'
+import { errorSchema } from '../src/error-schema.mjs'
 import { en } from '../src/en.mjs'
 import { zh } from '../src/zh.mjs'
 import { errorPayload, failure, fromResponse, MeshReviewError } from '../src/errors.mjs'
@@ -12,17 +13,24 @@ import { demo } from '../src/server.mjs'
 import { recolorPocket } from '../src/demo.mjs'
 
 test('catalogs use identical codes and positional parameters', () => {
+  assert.deepEqual(Object.keys(errorSchema).sort(), Object.keys(en).sort())
   assert.deepEqual(Object.keys(zh).sort(), Object.keys(en).sort())
-  const fields = (text) => [...text.matchAll(/\{(\d+)\}/g)].map((m) => Number(m[1])).sort()
+  const fields = (text) => [...new Set([...text.matchAll(/\{(\d+)\}/g)].map((m) => Number(m[1])))].sort()
   for (const [code, message] of Object.entries(en)) {
     assert.match(code, /^[A-Z][A-Z0-9_]+$/)
     assert.doesNotMatch(message, /\p{Script=Han}/u)
     assert.ok(message.trim() && zh[code].trim(), code)
     assert.deepEqual(fields(message), fields(zh[code]), code)
-    const args = fields(message).map((_, i) => i)
-    assert.deepEqual(fields(message), args, code)
-    const error = failure(code, ...args)
-    assert.deepEqual(fromResponse(errorPayload(error), 'UNEXPECTED').args, args)
+    const types = errorSchema[code]
+    assert.deepEqual(
+      fields(message),
+      types.map((_, i) => i),
+      code
+    )
+    const args = types.map((type, i) => (type === 'number' ? i : 'example'))
+    const received = fromResponse(errorPayload(failure(code, ...args)), 'UNEXPECTED')
+    assert.equal(received.code, code)
+    assert.deepEqual(received.args, args)
   }
 })
 
@@ -86,4 +94,43 @@ test('the revision inherits bindings without changing the pinned base or permiss
   assert.notEqual(after.modelSha256, modelSha256)
   assert.deepEqual((await inspectRevision(base, pinned, changed, [])).diff.unexpected, ['Glass@1'])
   await assert.rejects(inspectModel(changed, pinned), { code: 'MANIFEST_DIGEST' })
+})
+
+test('invalid diagnostic parameters never reach the wire or get stringified', () => {
+  for (const args of [[{}], [null], [1], ['x', 'y'], []]) {
+    const error = failure('GLB_EXTENSION', ...args)
+    assert.deepEqual(errorPayload(error), { code: 'UNEXPECTED', error: zh.UNEXPECTED })
+    assert.equal(fromResponse({ code: 'GLB_EXTENSION', args }, 'START_FAILED').code, 'START_FAILED')
+  }
+  assert.equal(failure('MANIFEST_MISSING', Infinity).code, 'UNEXPECTED')
+  const long = failure('GLB_EXTENSION', 'a'.repeat(5000))
+  const payload = errorPayload(long)
+  assert.ok(payload.args[0].length <= 256)
+  assert.equal(fromResponse(payload, 'START_FAILED').code, 'GLB_EXTENSION')
+  const changed = failure('GLB_EXTENSION', 'x')
+  changed.args = [{ name: 'not public' }]
+  assert.deepEqual(errorPayload(changed), { code: 'UNEXPECTED', error: zh.UNEXPECTED })
+})
+
+test('input errors identify the file role without exposing paths across CLI and IPC', () => {
+  const absent = demo.file + '.missing'
+  for (const [role, ...args] of [
+    ['baseModel', 'diff', absent, demo.file],
+    ['revisionModel', 'diff', demo.file, absent],
+    ['manifest', 'diff', demo.file, demo.file, '--parts', absent],
+    ['review', 'review', demo.file, '--review', absent + '.zip'],
+    ['baseModel', 'start', absent],
+    ['manifest', 'mcp', demo.file, '--parts', absent]
+  ]) {
+    const r = spawnSync(process.execPath, ['bin/meshreview.mjs', ...args], {
+      encoding: 'utf8',
+      timeout: 10000
+    })
+    assert.equal(r.status, 1, r.stderr)
+    const message = JSON.parse(r.stderr)
+    assert.equal(message.code, 'INPUT_READ_FAILED')
+    assert.equal(message.args[0], role)
+    assert.equal(message.args[2], 'ENOENT')
+    assert.ok(!r.stderr.includes(absent))
+  }
 })

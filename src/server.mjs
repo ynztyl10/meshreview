@@ -19,7 +19,15 @@ function regular(file) {
 }
 export function createServer({file,parts,agent}={}) {
   const assets = new Map()
-  const set=(url,src)=>assets.set(url,Buffer.isBuffer(src)?src:regular(src))
+  function set(url, src) {
+    try {
+      assets.set(url, Buffer.isBuffer(src) ? src : regular(src))
+    } catch (error) {
+      if (url === '/model.glb') error.inputRole = 'baseModel'
+      if (url === '/parts.json') error.inputRole = 'manifest'
+      throw error
+    }
+  }
   for(const name of ['index.html','app.mjs','style.css','storage.mjs','icons.mjs','heat.mjs','agent.mjs',
     'dialog.mjs','compare.mjs','transport.mjs','language.mjs']){
     set(name==='index.html'?'/':'/'+name,path.join(root,'web',name))

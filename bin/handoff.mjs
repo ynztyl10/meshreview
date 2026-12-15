@@ -1,4 +1,5 @@
 import { failure } from '../src/errors.mjs'
+import { readInput } from './diagnostics.mjs'
 import { openAsBlob } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, join } from 'node:path'
@@ -7,8 +8,8 @@ import { inspectModel, parseManifest } from '../src/model.mjs'
 import { validateReview } from '../src/review.mjs'
 
 export async function readBase(file, partsFile) {
-  const manifest = partsFile ? parseManifest(await readFile(partsFile, 'utf8')) : null
-  const model = await inspectModel(await readFile(file), manifest)
+  const manifest = partsFile ? parseManifest(await readInput('manifest', () => readFile(partsFile, 'utf8'))) : null
+  const model = await inspectModel(await readInput('baseModel', () => readFile(file)), manifest)
   return { model: { ...model, name: basename(file) }, manifest }
 }
 
@@ -17,12 +18,12 @@ export async function readHandoff(model, reviewFile) {
   const ext = extname(reviewFile).toLowerCase()
   if (ext === '.zip') {
     const { importZip } = await import('../src/archive.mjs')
-    const result = await importZip(await openAsBlob(reviewFile), model)
+    const result = await importZip(await readInput('review', () => openAsBlob(reviewFile)), model)
     return { ...result, attachmentChecks: 'sha256' }
   }
   if (ext !== '.json') throw failure('REVIEW_FORMAT')
   // Apply the same document limits as the ZIP reader. Never look up adjacent images.
-  const source = await openAsBlob(reviewFile)
+  const source = await readInput('review', () => openAsBlob(reviewFile))
   if (source.size > 8 * 1024 ** 2) throw failure('REVIEW_TOO_LARGE')
   const bytes = await source.arrayBuffer()
   let payload
@@ -76,6 +77,7 @@ export async function diffCommand([before, after], { parts, review: reviewFile, 
     if (selected.length !== 1) throw failure('ISSUE_SELECTION_REQUIRED')
     allowed = selected[0].allowedIds
   }
-  const { diff } = await inspectRevision(model, manifest, await readFile(after), allowed)
+  const bytes = await readInput('revisionModel', () => readFile(after))
+  const { diff } = await inspectRevision(model, manifest, bytes, allowed)
   return diff
 }
