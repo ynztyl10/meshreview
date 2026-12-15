@@ -64,31 +64,31 @@ test('JSON checks the model and metadata only and cannot extract files', async t
   assert.equal(data.images.size, 0)
   const options = { parts, review: json, issue: locked.id }
   assert.equal((await reviewCommand([file], options)).issues[0].readOnly, true)
-  await assert.rejects(reviewCommand([file], { ...options, out }), /ZIP/)
-  await assert.rejects(reviewCommand([file], { review: json }), /不匹配/)
+  await assert.rejects(reviewCommand([file], { ...options, out }), { code: 'EXTRACTION_REQUIRES_ZIP' })
+  await assert.rejects(reviewCommand([file], { review: json }), { code: 'REVIEW_MISMATCH' })
   await writeFile(json, JSON.stringify({ ...data.review, issues: [edit, { ...locked, image: '../image.png' }] }))
-  await assert.rejects(reviewCommand([file], { parts, review: json, issue: edit.id }), /路径/)
+  await assert.rejects(reviewCommand([file], { parts, review: json, issue: edit.id }), { code: 'INVALID_IMAGE_PATH' })
   await assert.rejects(readdir(out), { code: 'ENOENT' })
 })
 
 test('loose JSON follows the ZIP document size and issue limits', async t => {
   const { json } = await fixture(t)
   await writeFile(json, JSON.stringify({ issues: Array(201).fill(null) }))
-  await assert.rejects(readHandoff(model, json), /200/)
+  await assert.rejects(readHandoff(model, json), { code: 'ISSUE_LIMIT' })
   await writeFile(json, Buffer.alloc(8 * 1024 ** 2 + 1))
-  await assert.rejects(readHandoff(model, json), /8 MiB/)
+  await assert.rejects(readHandoff(model, json), { code: 'REVIEW_TOO_LARGE' })
 })
 
 test('rejects wrong IDs, mismatched source and corruption of even an unselected image before extraction', async t => {
   const { zip, out } = await fixture(t)
   const options = { parts, review: zip, out, issue: edit.id }
-  await assert.rejects(reviewCommand([file], { ...options, issue: crypto.randomUUID() }), /--issue/)
-  await assert.rejects(readHandoff({ ...model, modelSha256: '0'.repeat(64) }, zip), /不匹配/)
+  await assert.rejects(reviewCommand([file], { ...options, issue: crypto.randomUUID() }), { code: 'ISSUE_NOT_IN_HANDOFF' })
+  await assert.rejects(readHandoff({ ...model, modelSha256: '0'.repeat(64) }, zip), { code: 'REVIEW_MISMATCH' })
   const bytes = await readFile(zip)
   bytes[bytes.lastIndexOf(png)] ^= 1
   await writeFile(zip, bytes)
-  await assert.rejects(reviewCommand([file], options), /CRC/)
-  await assert.rejects(diffCommand([file, file], options), /CRC/)
+  await assert.rejects(reviewCommand([file], options), { code: 'ZIP_CRC' })
+  await assert.rejects(diffCommand([file, file], options), { code: 'ZIP_CRC' })
   await assert.rejects(readdir(out), { code: 'ENOENT' })
 })
 
@@ -98,10 +98,10 @@ test('diff defaults to locked and uses exactly one issue from either format', as
   const pair = [file, revision]
   await writeFile(revision, new Uint8Array(recolorPocket(await readFile(file))))
   for (const options of [{}, { parts }]) assert.deepEqual((await diffCommand(pair, options)).unexpected, ['Glass@1'])
-  await assert.rejects(diffCommand(pair, { parts, issue: edit.id }), /--review/)
+  await assert.rejects(diffCommand(pair, { parts, issue: edit.id }), { code: 'ISSUE_REQUIRES_REVIEW' })
   for (const review of [zip, json]) {
-    await assert.rejects(diffCommand(pair, { parts, review }), /--issue/)
-    await assert.rejects(diffCommand(pair, { parts, review, issue: '1' }), /--issue/)
+    await assert.rejects(diffCommand(pair, { parts, review }), { code: 'ISSUE_SELECTION_REQUIRED' })
+    await assert.rejects(diffCommand(pair, { parts, review, issue: '1' }), { code: 'ISSUE_NOT_IN_HANDOFF' })
     assert.deepEqual(await diffCommand(pair, { parts, review, issue: edit.id }), {
       ok: true, changed: [{ id: 'Glass@1', fields: ['material'] }], unexpected: [], uncertain: []
     })
@@ -120,12 +120,12 @@ test('diff applies the manifest digest to the original only and forbids authoriz
   assert.equal(original.model.name, 'pocket.glb')
   await writeFile(json, JSON.stringify(buildReview(original.model, [edit])))
   assert.equal((await diffCommand([file, revision], { parts: pinned, review: json })).ok, true)
-  await assert.rejects(diffCommand([revision, file], { parts: pinned, review: json }), /摘要/)
+  await assert.rejects(diffCommand([revision, file], { parts: pinned, review: json }), { code: 'MANIFEST_DIGEST' })
   const nodes = await readBase(file)
   assert.equal(nodes.manifest, null)
   const payload = buildReview(nodes.model, [locked])
   await writeFile(json, JSON.stringify(payload))
   assert.deepEqual((await diffCommand([file, revision], { review: json })).unexpected, ['Glass@1'])
   await writeFile(json, JSON.stringify({ ...payload, issues: [edit] }))
-  await assert.rejects(diffCommand([file, revision], { review: json }), /无清单/)
+  await assert.rejects(diffCommand([file, revision], { review: json }), { code: 'MANIFEST_REQUIRED' })
 })

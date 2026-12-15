@@ -34,17 +34,17 @@ test('auto and explicit modes bind the original mesh node indices', async () => 
   const grouped = await inspectModel(camera,{parts:[{id:'Camera',node:0}],modelSha256:bare.modelSha256})
   assert.equal(grouped.parts[0].label,'Camera')
   assert.equal(grouped.parts[0].nodes.length,9)
-  await assert.rejects(inspectModel(camera,{...manual,modelSha256:'0'.repeat(64)}),/摘要/)
+  await assert.rejects(inspectModel(camera,{...manual,modelSha256:'0'.repeat(64)}), { code: 'MANIFEST_DIGEST' })
 })
 
 test('explicit plans require full unambiguous ownership', async () => {
-  await assert.rejects(inspectModel(camera,{parts:['Glass@1']}),/遗漏/)
-  await assert.rejects(inspectModel(camera,{parts:['Pocket','Glass@1']}),/嵌套/)
-  await assert.rejects(inspectModel(camera,{parts:['Pocket','Pocket']}),/重复/)
-  await assert.rejects(inspectModel(camera,{parts:['Pocket',{id:'alt',node:0}]}),/索引/)
-  await assert.rejects(inspectModel(camera,{parts:['missing']}),/缺失/)
+  await assert.rejects(inspectModel(camera,{parts:['Glass@1']}), { code: 'MANIFEST_MISSING' })
+  await assert.rejects(inspectModel(camera,{parts:['Pocket','Glass@1']}), { code: 'MANIFEST_NESTED' })
+  await assert.rejects(inspectModel(camera,{parts:['Pocket','Pocket']}), { code: 'MANIFEST_ID' })
+  await assert.rejects(inspectModel(camera,{parts:['Pocket',{id:'alt',node:0}]}), { code: 'MANIFEST_NODE' })
+  await assert.rejects(inspectModel(camera,{parts:['missing']}), { code: 'MANIFEST_AMBIGUOUS' })
   const duplicated = edit(g=>{ g.nodes[2].name=g.nodes[1].name })
-  await assert.rejects(inspectModel(duplicated,manual),/重名/)
+  await assert.rejects(inspectModel(duplicated,manual), { code: 'MANIFEST_AMBIGUOUS' })
   const auto = await inspectModel(duplicated)
   assert.equal(new Set(auto.parts.map(p=>p.id)).size,9)
   assert.equal(auto.parts.filter(p=>!p.stable).length,2)
@@ -53,12 +53,20 @@ test('explicit plans require full unambiguous ownership', async () => {
 })
 
 test('rejects malformed, ambiguous, external, compressed and dynamic inputs', async () => {
-  await assert.rejects(inspectModel(camera.subarray(0,20)),/GLB/)
-  await assert.rejects(inspectModel(edit(g=>g.nodes[0].children.push(0))),/循环/)
-  await assert.rejects(inspectModel(edit(g=>g.buffers[0].uri='external.bin')),/外部/)
-  await assert.rejects(inspectModel(edit(g=>g.images=[{uri:'external.png'}])),/外部/)
-  await assert.rejects(inspectModel(edit(g=>g.animations=[{}])),/动画/)
-  await assert.rejects(inspectModel(edit(g=>g.accessors[0].count=1e12)),/越界/)
-  await assert.rejects(inspectModel(edit(g=>g.bufferViews[0].byteLength+=1e9)),/越界/)
-  await assert.rejects(inspectModel(edit(g=>g.meshes[0].primitives[0].extensions={KHR_draco_mesh_compression:{}})),/draco/)
+  await assert.rejects(inspectModel(camera.subarray(0,20)), { code: 'GLB_HEADER' })
+  await assert.rejects(inspectModel(edit(g=>g.nodes[0].children.push(0))), { code: 'GLB_NODE_GRAPH' })
+  await assert.rejects(inspectModel(edit(g=>g.buffers[0].uri='external.bin')), { code: 'GLB_EXTERNAL_BUFFER' })
+  await assert.rejects(inspectModel(edit(g=>g.images=[{uri:'external.png'}])), { code: 'GLB_IMAGE' })
+  await assert.rejects(inspectModel(edit(g=>g.animations=[{}])), { code: 'GLB_DYNAMIC' })
+  await assert.rejects(inspectModel(edit(g=>g.accessors[0].count=1e12)), { code: 'GLB_ACCESSOR' })
+  await assert.rejects(inspectModel(edit(g=>g.bufferViews[0].byteLength+=1e9)), { code: 'GLB_BUFFER_RANGE' })
+  await assert.rejects(inspectModel(edit(g=>g.meshes[0].primitives[0].extensions={KHR_draco_mesh_compression:{}})), { code: 'GLB_EXTENSION' })
+})
+
+test('malformed extension declarations cannot become diagnostic arguments', async () => {
+  for (const field of ['extensionsUsed','extensionsRequired']) {
+    for (const value of [{}, 'invalid', [null], [''], [42], [{name:'sample'}]]) {
+      await assert.rejects(inspectModel(edit(g=>g[field]=value)), {code:'GLB_EXTENSION_LIST'})
+    }
+  }
 })

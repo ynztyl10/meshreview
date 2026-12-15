@@ -110,10 +110,10 @@ test('CLI diff respects one issue at a time, verifies the source and distinguish
     const cmd = [cli,'diff',demo.file,revised,'--parts',demo.parts,...args]
     const result = spawnSync(process.execPath,cmd,{encoding:'utf8',timeout:10000})
     assert.equal(result.status,status,result.stderr || result.stdout)
-    return status === 1 ? result.stderr : JSON.parse(result.stdout)
+    return JSON.parse(status === 1 ? result.stderr : result.stdout)
   }
   assert.deepEqual(run(2).unexpected,['Body@1'])
-  assert.match(run(1,'--review',review),/--issue/)
+  assert.equal(run(1,'--review',review).code,'ISSUE_SELECTION_REQUIRED')
   assert.equal(run(0,'--review',review,'--issue',issues[0].id).ok,true)
   assert.deepEqual(run(2,'--review',review,'--issue',issues[1].id).unexpected,['Body@1'])
   report.issues.pop()
@@ -121,5 +121,5 @@ test('CLI diff respects one issue at a time, verifies the source and distinguish
   assert.equal(run(0,'--review',review).ok,true)
   report.model.modelSha256 = '0'.repeat(64)
   writeFileSync(review,JSON.stringify(report))
-  assert.match(run(1,'--review',review),/不匹配/)
+  assert.equal(run(1,'--review',review).code,'REVIEW_MISMATCH')
 })

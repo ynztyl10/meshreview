@@ -1,37 +1,50 @@
+import { failure } from '../src/errors.mjs'
+import { readInput } from './diagnostics.mjs'
 import { openAsBlob } from 'node:fs'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, join } from 'node:path'
-import { compareModels } from '../src/diff.mjs'
-import { inspectModel } from '../src/model.mjs'
+import { inspectRevision } from '../src/revision.mjs'
+import { inspectModel, parseManifest } from '../src/model.mjs'
 import { validateReview } from '../src/review.mjs'
 
 export async function readBase(file, partsFile) {
-  const manifest = partsFile ? JSON.parse(await readFile(partsFile, 'utf8')) : null
-  const model = await inspectModel(await readFile(file), manifest)
+  const manifest = partsFile ? parseManifest(await readInput('manifest', () => readFile(partsFile, 'utf8'))) : null
+  const model = await inspectModel(await readInput('baseModel', () => readFile(file)), manifest)
   return { model: { ...model, name: basename(file) }, manifest }
 }
 
 export async function readHandoff(model, reviewFile) {
-  if (!reviewFile) throw Error('请用 --review 指定工作台导出的 ZIP 或 review.json')
+  if (!reviewFile) throw failure('REVIEW_REQUIRED')
   const ext = extname(reviewFile).toLowerCase()
+  if (ext !== '.zip' && ext !== '.json') throw failure('REVIEW_FORMAT')
+  const source = await readInput('review', async () => {
+    // Node 22 openAsBlob may replace ENOENT with a generic ERR_INVALID_ARG_VALUE.
+    // Keep the actual size checks on the blob used below.
+    if (!(await stat(reviewFile)).isFile()) throw failure('FILE_REQUIRED')
+    return openAsBlob(reviewFile)
+  })
   if (ext === '.zip') {
     const { importZip } = await import('../src/archive.mjs')
-    const result = await importZip(await openAsBlob(reviewFile), model)
+    const result = await importZip(source, model)
     return { ...result, attachmentChecks: 'sha256' }
   }
-  if (ext !== '.json') throw Error('仅支持工作台导出的 ZIP 或 review.json')
   // Apply the same document limits as the ZIP reader. Never look up adjacent images.
-  const source = await openAsBlob(reviewFile)
-  if (source.size > 8 * 1024 ** 2) throw Error('review.json 超过 8 MiB')
-  const payload = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(await source.arrayBuffer()))
-  if (payload?.issues?.length > 200) throw Error('每包最多 200 条批注')
+  if (source.size > 8 * 1024 ** 2) throw failure('REVIEW_TOO_LARGE')
+  const bytes = await source.arrayBuffer()
+  let payload
+  try {
+    payload = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
+  } catch {
+    throw failure('REVIEW_JSON')
+  }
+  if (payload?.issues?.length > 200) throw failure('ISSUE_LIMIT')
   return { review: validateReview(payload, model), images: new Map(), attachmentChecks: 'unavailable' }
 }
 
 function selectIssues(issues, issue) {
   if (issue === undefined) return issues
   const match = issues.find(i => i.id === issue)
-  if (!match) throw Error('--issue 未匹配交接文件中的批注 UUID')
+  if (!match) throw failure('ISSUE_NOT_IN_HANDOFF')
   return [match]
 }
 
@@ -51,7 +64,7 @@ export async function reviewCommand([file], { parts, review: reviewFile, issue, 
   const { model } = await readBase(file, parts)
   const { review, images, attachmentChecks } = await readHandoff(model, reviewFile)
   const selected = selectIssues(review.issues, issue)
-  if (out !== undefined && attachmentChecks !== 'sha256') throw Error('--out 需要含校验清单和图片的原始 ZIP')
+  if (out !== undefined && attachmentChecks !== 'sha256') throw failure('EXTRACTION_REQUIRES_ZIP')
   const extracted = out === undefined ? [] : await extractImages(out, selected, images)
   const issues = selected.map(({ id, allowedIds, selectedId, hit, ...rest }) => ({
     id, readOnly: allowedIds.length === 0, allowedIds, selectedId, hit, ...rest
@@ -59,19 +72,18 @@ export async function reviewCommand([file], { parts, review: reviewFile, issue, 
   return { ok: true, attachmentChecks, model: review.model, issues, extracted }
 }
 
+/** @param {string[]} files @param {{parts?:string,review?:string,issue?:string}} [options] */
 export async function diffCommand([before, after], { parts, review: reviewFile, issue } = {}) {
-  if (issue !== undefined && !reviewFile) throw Error('--issue 需要搭配 --review')
+  if (issue !== undefined && !reviewFile) throw failure('ISSUE_REQUIRES_REVIEW')
   const { model, manifest } = await readBase(before, parts)
   let allowed = []
   if (reviewFile !== undefined) {
     const { review } = await readHandoff(model, reviewFile)
     const selected = selectIssues(review.issues, issue)
-    if (selected.length !== 1) throw Error('请用 --issue 指定交接文件中的一条批注 UUID')
+    if (selected.length !== 1) throw failure('ISSUE_SELECTION_REQUIRED')
     allowed = selected[0].allowedIds
   }
-  // The pinned digest applies only to the original. Reuse the same bindings for the revision.
-  const mapping = manifest && { ...manifest }
-  if (mapping) delete mapping.modelSha256
-  const revised = await inspectModel(await readFile(after), mapping)
-  return compareModels(model, revised, allowed)
+  const bytes = await readInput('revisionModel', () => readFile(after))
+  const { diff } = await inspectRevision(model, manifest, bytes, allowed)
+  return diff
 }

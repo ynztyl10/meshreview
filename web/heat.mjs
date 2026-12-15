@@ -1,3 +1,5 @@
+import { failure, fromResponse } from '/src/errors.mjs'
+import { describe } from './language.mjs'
 import { createViewer } from '/src/viewer.mjs'
 
 const fields = { geometry:'几何', material:'材质', transform:'变换', hierarchy:'层级', added:'新增', removed:'移除' }
@@ -13,10 +15,10 @@ function measure(before, after, uncertain, signal) {
     }
     function cancel() { stop(); reject(signal.reason) }
     signal.addEventListener('abort', cancel, { once:true })
-    worker.onerror = () => { stop(); reject(Error('计算线程启动失败')) }
+    worker.onerror = () => { stop(); reject(failure('WORKER_FAILED')) }
     worker.onmessage = ({ data }) => {
       stop()
-      if (data.error) reject(Error(data.error))
+      if (data.error) reject(fromResponse(data, 'WORKER_FAILED'))
       else resolve(data.map)
     }
     const transfer = [...before, ...after].flatMap(m => m.indices ?
@@ -101,7 +103,7 @@ export function heatPanel({ before, after, result, back }) {
         '按装配位置测量，三角面内插值。') + (unknown.size ? ' 紫色表示无法测量。' : '')
     paint(limit, mode === 'distance' ? unknown : scope, isolated ? unexpected : null)
   }
-  function describe() {
+  function describeSurface() {
     find('.heat-max').textContent = format(map.max)
     const changed = map.parts.filter(p => changes.has(p.id) || uncertain.has(p.id))
     changed.sort((a, b) => Number(unexpected.has(b.id)) - Number(unexpected.has(a.id)) || b.max - a.max)
@@ -135,7 +137,7 @@ export function heatPanel({ before, after, result, back }) {
   }
   function fail(error) {
     if (abort.signal.aborted) return
-    loading('热力图不可用 · ' + error.message)
+    loading('热力图不可用 · ' + describe(error))
   }
   async function load(key) {
     const { bytes, model } = versions[key]
@@ -168,7 +170,7 @@ export function heatPanel({ before, after, result, back }) {
       abort.signal.throwIfAborted()
       paint = viewer.heatmap(map.after)
       if (!map.max) mode = 'scope'
-      describe()
+      describeSurface()
       for (const b of all('[data-side]')) b.onclick = () => switchTo(b.dataset.side)
       for (const b of all('[data-mode]')) b.onclick = () => { mode = b.dataset.mode; update() }
       find('.heat-fit').onclick = () => { viewer.reset(); select(null) }

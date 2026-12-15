@@ -1,3 +1,4 @@
+import { failure } from './errors.mjs'
 import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -13,13 +14,28 @@ export const demo = {file:path.join(sample,'pocket.glb'), parts:path.join(sample
 
 function regular(file) {
   const stat = fs.statSync(file)
-  if (!stat.isFile()) throw Error('需要文件，不能指定目录')
+  if (!stat.isFile()) throw failure('FILE_REQUIRED')
   return fs.realpathSync(file)
 }
+/**
+ * @typedef {{boot:{token:string}, modelBytes:Buffer, partsBytes:Buffer|null, handle:(req:http.IncomingMessage,res:http.ServerResponse)=>Promise<void>}} AgentBridge
+ * @param {{file?:string,parts?:string,agent?:AgentBridge}} [options]
+ */
 export function createServer({file,parts,agent}={}) {
   const assets = new Map()
-  const set=(url,src)=>assets.set(url,Buffer.isBuffer(src)?src:regular(src))
-  for(const name of ['index.html','app.mjs','style.css','storage.mjs','icons.mjs','heat.mjs','agent.mjs']){
+  function set(url, src) {
+    try {
+      assets.set(url, Buffer.isBuffer(src) ? src : regular(src))
+    } catch (error) {
+      if (error instanceof Error) {
+        if (url === '/model.glb') Object.assign(error, {inputRole:'baseModel'})
+        if (url === '/parts.json') Object.assign(error, {inputRole:'manifest'})
+      }
+      throw error
+    }
+  }
+  for(const name of ['index.html','app.mjs','style.css','storage.mjs','icons.mjs','heat.mjs','agent.mjs',
+    'dialog.mjs','compare.mjs','transport.mjs','language.mjs']){
     set(name==='index.html'?'/':'/'+name,path.join(root,'web',name))
   }
   for(const name of fs.readdirSync(path.join(root,'src'))){
@@ -34,6 +50,7 @@ export function createServer({file,parts,agent}={}) {
   const init = JSON.stringify({name:path.basename(file||demo.file),sample:fallback,
     manifest:assets.has('/parts.json'),agent:agent?.boot})
   const server=http.createServer((req,res)=>{
+    /** @param {number} status @param {string|Buffer} [msg] */
     const send=(status,msg='')=>{res.statusCode=status;res.end(msg)}
     const host='127.0.0.1:'+req.socket.localPort
     res.setHeader('Cache-Control','no-store')
@@ -41,10 +58,11 @@ export function createServer({file,parts,agent}={}) {
     res.setHeader('Cross-Origin-Resource-Policy','same-origin')
     res.setHeader('Referrer-Policy','no-referrer')
     res.setHeader('Content-Security-Policy',"default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self' 'sha256-R6boo7iL+7+rSbZItZXrjz8VNp4zvZHtM9x+eRGKWQE='; img-src 'self' blob: data:; connect-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; worker-src 'self'")
-    const entry=req.url.split('?')[0]==='/' && req.headers['sec-fetch-mode']==='navigate'
+    if (!req.url || !req.method) return send(400)
+    const url=req.url.split('?')[0]
+    const entry=url==='/' && req.headers['sec-fetch-mode']==='navigate'
     if(req.headers.host!==host || (req.headers.origin&&req.headers.origin!=='http://'+host) ||
         (req.headers['sec-fetch-site']==='cross-site'&&!entry))return send(403)
-    const url=req.url.split('?')[0]
     if(agent&&url.startsWith('/agent/')){
       if(req.headers['x-meshreview-token']!==agent.boot.token ||
           (req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin') ||

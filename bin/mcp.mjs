@@ -1,3 +1,5 @@
+import { failure } from '../src/errors.mjs'
+import { diagnostic } from './diagnostics.mjs'
 import { once } from 'node:events'
 import { readFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
@@ -43,16 +45,16 @@ const clientInfo = value => record(value) && typeof value.name === 'string' && t
 
 // The six input schemas use only flat strings, integers and booleans.
 function validate({ required, properties }, args) {
-  for (const key of required) if (!Object.hasOwn(args, key)) throw Error('缺少参数 ' + key)
+  for (const key of required) if (!Object.hasOwn(args, key)) throw failure('MISSING_ARGUMENT', key)
   for (const [key, value] of Object.entries(args)) {
-    if (!Object.hasOwn(properties, key)) throw Error('工具不支持参数 ' + key)
+    if (!Object.hasOwn(properties, key)) throw failure('UNKNOWN_ARGUMENT', key)
     const rule = properties[key]
     if (rule.type === 'integer') {
       if (!Number.isSafeInteger(value) || value < rule.minimum || value > rule.maximum)
-        throw Error(key + ' 需要为 ' + rule.minimum + ' 至 ' + rule.maximum + ' 的整数')
-    } else if (typeof value !== rule.type) throw Error(key + ' 需要为 ' + rule.type)
+        throw failure('ARGUMENT_RANGE', key, rule.minimum, rule.maximum)
+    } else if (typeof value !== rule.type) throw failure('ARGUMENT_TYPE', key, rule.type)
     else if (rule.type === 'string' && (!value.trim() || value.includes('\0') || exceedsLength(value, rule.maxLength ?? Infinity)))
-      throw Error(key + ' 为空、含空字符或过长')
+      throw failure('ARGUMENT_STRING', key)
   }
 }
 
@@ -63,10 +65,11 @@ async function invoke(session, tool, args, signal) {
     const { data, images = [] } = await session.call(tool.name, args, signal)
     return { content: [text(data), ...images.map(({ data, mimeType }) => ({ type: 'image', data, mimeType }))] }
   } catch (error) {
-    return { isError: true, content: [text({ error: error.message })] }
+    return { isError: true, content: [text(diagnostic(error))] }
   }
 }
 
+/** @param {import('./bridge.mjs').SessionOptions} [options] */
 export async function runMcp({ file, parts, port, root } = {}) {
   const session = await createReviewSession({ file, parts, port, root })
   const input = createInterface({ input: process.stdin, crlfDelay: Infinity, terminal: false })
@@ -149,7 +152,7 @@ export async function runMcp({ file, parts, port, root } = {}) {
     const tool = tools.find(t => t.name === params.name)
     const { arguments: args = {} } = params
     if (!tool || !record(args)) return invalid('Unknown tool or invalid arguments')
-    if (pending.size >= 16) return done({ isError: true, content: [text({ error: '请等待当前请求完成' })] })
+    if (pending.size >= 16) return done({ isError: true, content: [text(diagnostic(failure('REQUEST_LIMIT')))] })
 
     // Keep reading cancellation and EOF while tool calls wait for pipe capacity.
     const controller = new AbortController()

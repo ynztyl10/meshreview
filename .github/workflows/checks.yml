@@ -20,6 +20,11 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
       - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Check lint, types and formatting
+        if: matrix.node == 24
+        run: |
+          npm ci --prefix tools --ignore-scripts --no-audit --no-fund
+          npm run check
       - run: npm run test:coverage
       - run: npm run bundle
       - name: Check both download archives

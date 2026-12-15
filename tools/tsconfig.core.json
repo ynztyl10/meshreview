@@ -1,0 +1,15 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "noImplicitAny": false, "skipLibCheck": true },
+  "include": [
+    "../src/model.mjs",
+    "../src/diff.mjs",
+    "../src/revision.mjs",
+    "../src/review.mjs",
+    "../src/archive.mjs",
+    "../bin/handoff.mjs",
+    "../bin/bridge.mjs",
+    "../bin/mcp.mjs",
+    "../web/transport.mjs"
+  ]
+}

@@ -10,6 +10,7 @@ import { createServer, demo } from '../src/server.mjs'
 import { inspectModel } from '../src/model.mjs'
 import { importZip } from '../src/archive.mjs'
 import { hash } from '../src/diff.mjs'
+import { stalePreview } from './browser-preview.mjs'
 import { staleTab, replaceRevision, disconnectedEdit, sendAcrossDisconnect } from './browser-agent.mjs'
 
 const { chromium }=await import(process.env.PLAYWRIGHT_MODULE||'playwright')
@@ -37,8 +38,19 @@ try{
   const bytes=await readFile(demo.file)
   const model={...await inspectModel(bytes,JSON.parse(await readFile(demo.parts))),name:'pocket.glb'}
   await page.goto(url)
+  const transportCodes = await page.evaluate(async () => {
+    const { createAgentRequest } = await import('/transport.mjs')
+    const request = createAgentRequest('test', new AbortController().signal)
+    const codes = []
+    for (const url of ['https://example.invalid/agent/state', '/agent/../boot.json']) {
+      try { await request(url) } catch (error) { codes.push(error.code) }
+    }
+    return codes
+  })
+  assert.deepEqual(transportCodes, ['INVALID_SESSION_URL', 'INVALID_SESSION_URL'])
   await page.locator('[data-piece="Glass@1"]').waitFor()
   assert.ok(await page.locator('#agent').isHidden())
+  await stalePreview(page)
   await shot('assembled')
   await click('[data-piece="Glass@1"]')
   await shot('single')

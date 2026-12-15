@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { failure } from '../src/errors.mjs'
+import { localDiagnostic } from './diagnostics.mjs'
 import { parseArgs } from 'node:util'
 import { runtime } from './runtime.mjs'
 import { startSession, stopSession } from './session.mjs'
@@ -32,16 +34,16 @@ async function main(){
   const seen=new Set()
   for(const token of tokens){
     if(token.kind!=='option')continue
-    if(seen.has(token.name))throw Error('重复参数 --'+token.name)
+    if(seen.has(token.name))throw failure('DUPLICATE_OPTION', token.name)
     seen.add(token.name)
   }
   if(v.help){console.log(usage);return}
   const action=Object.hasOwn(accepted,pos[0])?pos.shift():'serve'
-  for(const key of Object.keys(v))if(!accepted[action].includes(key)||v[key]==='')throw Error('参数不适用 --'+key+'\n'+usage)
+  for(const key of Object.keys(v))if(!accepted[action].includes(key)||v[key]==='')throw failure('INVALID_OPTION', key)
   const counts={doctor:[0],start:[0,1],serve:[0,1],mcp:[0,1],stop:[1],review:[1],diff:[2]}
-  if(!counts[action].includes(pos.length)||(!pos.length&&v.parts)||pos.some(x=>!x))throw Error(usage)
+  if(!counts[action].includes(pos.length)||(!pos.length&&v.parts)||pos.some(x=>!x))throw failure('CLI_USAGE')
   const port=v.port===undefined?undefined:Number(v.port)
-  if(v.port!==undefined&&(!/^\d+$/.test(v.port)||port>65535))throw Error('端口需要为 0 至 65535 的整数')
+  if(v.port!==undefined&&(!/^\d+$/.test(v.port)||port>65535))throw failure('INVALID_PORT')
   if(action==='stop')return print(await stopSession(pos[0]))
 
   const status=runtime(v.install)
@@ -50,7 +52,7 @@ async function main(){
     if(!status.ok)process.exitCode=1
     return
   }
-  if(!status.ok)throw Error(status.hint)
+  if(!status.ok)throw failure(status.code)
   if(action==='mcp'){
     const {runMcp}=await import('./mcp.mjs')
     return runMcp({file:pos[0],parts:v.parts,port:port??0,root:v.root})
@@ -66,12 +68,16 @@ async function main(){
   const {createServer}=await import('../src/server.mjs')
   const server=createServer({file:pos[0],parts:v.parts})
   server.once('error',e=>{
-    console.error(e.code==='EADDRINUSE'?'端口占用，请使用 --port 0 分配新端口':e.message)
+    console.error(JSON.stringify({ok:false,...localDiagnostic(e)}))
     process.exitCode=1
   })
   server.listen(port??4687,'127.0.0.1',()=>console.log('MeshReview  http://127.0.0.1:'+server.address().port+'/'))
 }
 try{await main()}catch(e){
-  console.error(JSON.stringify({ok:false,error:e.message}))
+  const payload=localDiagnostic(e)
+  if (['CLI_USAGE','INVALID_OPTION'].includes(payload.code)) {
+    payload.error+='\n'+(process.env.MESHREVIEW_LANG==='en' ? 'Run meshreview --help for usage.' : usage)
+  }
+  console.error(JSON.stringify({ok:false,...payload}))
   process.exitCode=1
 }

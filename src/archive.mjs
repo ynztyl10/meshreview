@@ -1,5 +1,6 @@
 // MeshReview v1 writes a deliberately small ZIP32 subset. Read stored byte
 // ranges directly, without inflating or allocating from claimed entry sizes.
+import { failure } from './errors.mjs'
 import { zipSync } from 'three/addons/libs/fflate.module.js'
 import { hash } from './diff.mjs'
 import { validateReview, toMarkdown } from './review.mjs'
@@ -11,8 +12,9 @@ const pngPath = /^(?:images|references)\/[a-f0-9-]{36}\.png$/
 const required = ['review.json', 'README.md', 'checksums.json']
 const entryLimit = name => name === 'checksums.json' ? 65536 : name.endsWith('.png') ? 16 * MiB : 8 * MiB
 
-function check(ok, message = '修改包结构损坏或格式不支持，请使用工作台直接导出的 ZIP') {
-  if (!ok) throw new Error(message)
+/** @param {unknown} ok @param {import('./error-schema.mjs').ErrorCode} [code] */
+function check(ok, code = 'INVALID_ZIP') {
+  if (!ok) throw failure(code)
 }
 
 const crcTable = Uint32Array.from({ length: 256 }, (_, value) => {
@@ -48,11 +50,11 @@ function storedEntries(bytes) {
     check(len <= 64 && central + 46 + len <= end && size === u32(local + 22) && start + size <= directory)
     const name = String.fromCharCode(...bytes.subarray(local + 30, start))
     for (let k = 0; k < len; k++) check(bytes[central + 46 + k] === bytes[local + 30 + k])
-    check(required.includes(name) || pngPath.test(name), '修改包含有未允许的路径')
-    check(!files.has(name), '修改包含有重复文件')
-    check(size > 0 && size <= entryLimit(name), '修改包内文件为空或过大')
+    check(required.includes(name) || pngPath.test(name), 'ZIP_PATH')
+    check(!files.has(name), 'ZIP_DUPLICATE')
+    check(size > 0 && size <= entryLimit(name), 'ZIP_ENTRY_SIZE')
     const data = bytes.subarray(start, start + size)
-    check(crc32(data) === u32(local + 14), '文件 CRC 校验失败')
+    check(crc32(data) === u32(local + 14), 'ZIP_CRC')
     files.set(name, data)
     local = start + size
     central += 46 + len
@@ -75,14 +77,14 @@ async function png(bytes, source) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   const word = p => view.getUint32(p)
   check(bytes.length >= 45 && word(0) === 0x89504e47 && word(4) === 0x0d0a1a0a &&
-    word(8) === 13 && word(12) === 0x49484452, '截图或参考图不是 PNG')
+    word(8) === 13 && word(12) === 0x49484452, 'PNG_HEADER')
   const w = word(16), h = word(20)
-  check(w && h && w <= 8192 && h <= 8192 && w * h <= 4096 ** 2, 'PNG 图片尺寸超出范围')
+  check(w && h && w <= 8192 && h <= 8192 && w * h <= 4096 ** 2, 'PNG_DIMENSIONS')
   let p = 8, pixels = 0, done = false
   while (p + 12 <= bytes.length) {
     const size = word(p), tag = String.fromCharCode(...bytes.subarray(p + 4, p + 8)), end = p + 8 + size
-    check(end + 4 <= bytes.length && crc32(bytes.subarray(p + 4, end)) === word(end), 'PNG 数据损坏')
-    check((tag !== 'IHDR' || p === 8) && tag !== 'acTL', '只支持单帧 PNG')
+    check(end + 4 <= bytes.length && crc32(bytes.subarray(p + 4, end)) === word(end), 'PNG_CRC')
+    check((tag !== 'IHDR' || p === 8) && tag !== 'acTL', 'PNG_ANIMATED')
     if (tag === 'IDAT') pixels += size
     p = end + 4
     if (tag === 'IEND') {
@@ -90,7 +92,7 @@ async function png(bytes, source) {
       break
     }
   }
-  check(done && pixels && p === bytes.length, 'PNG 数据不完整')
+  check(done && pixels && p === bytes.length, 'PNG_TRUNCATED')
   const blob = source ?? new Blob([bytes], { type: 'image/png' })
   if (typeof createImageBitmap === 'function') {
     const bitmap = await createImageBitmap(blob)
@@ -100,7 +102,7 @@ async function png(bytes, source) {
 }
 
 function attachments(review) {
-  check(review.issues.length <= maxIssues, '每包最多 200 条批注')
+  check(review.issues.length <= maxIssues, 'ISSUE_LIMIT')
   return review.issues.flatMap(i => i.reference ? [i.image, i.reference] : [i.image])
 }
 
@@ -118,10 +120,10 @@ export async function exportZip(review, images) {
   let size = 22 + overhead('checksums.json')
   for (const name of [...Object.keys(files), ...paths]) {
     const length = files[name]?.length ?? sources.get(name)?.size
-    check(length && length <= entryLimit(name), '附件缺失、为空或过大，图片上限 16 MiB，文本上限 8 MiB')
+    check(length && length <= entryLimit(name), 'ATTACHMENT_SIZE')
     size += overhead(name) + length
   }
-  check(size <= maxZip, '修改包超过 128 MiB')
+  check(size <= maxZip, 'ZIP_TOO_LARGE')
   for (const path of paths) {
     const source = sources.get(path)
     const bytes = new Uint8Array(await source.arrayBuffer())
@@ -129,23 +131,23 @@ export async function exportZip(review, images) {
     files[path] = bytes
   }
   files['checksums.json'] = encoder.encode(await checksums(new Map(Object.entries(files))))
-  check(size + files['checksums.json'].length <= maxZip, '修改包超过 128 MiB')
+  check(size + files['checksums.json'].length <= maxZip, 'ZIP_TOO_LARGE')
   return new Blob([zipSync(files, { level: 0, mtime: new Date(2000, 0, 1) })], { type: 'application/zip' })
 }
 
 export async function importZip(file, model) {
-  check(file instanceof Blob && file.size <= maxZip, '请选择不超过 128 MiB 的修改包')
+  check(file instanceof Blob && file.size <= maxZip, 'ZIP_INPUT')
   const files = storedEntries(new Uint8Array(await file.arrayBuffer()))
-  check(decoder.decode(files.get('checksums.json')) === await checksums(files), '修改包 SHA-256 清单校验失败')
+  check(decoder.decode(files.get('checksums.json')) === await checksums(files), 'ZIP_CHECKSUM')
   let payload
   try {
     payload = JSON.parse(decoder.decode(files.get('review.json')))
-  } catch { throw new Error('review.json 损坏') }
+  } catch { throw failure('REVIEW_JSON') }
   const review = validateReview(payload, model)
   const paths = attachments(review)
-  check(files.size === required.length + paths.length && paths.every(name => files.has(name)), '修改包附件与批注不符')
+  check(files.size === required.length + paths.length && paths.every(name => files.has(name)), 'ZIP_ATTACHMENTS')
   // The same model may have been renamed locally. Its report uses the original name.
-  check(decoder.decode(files.get('README.md')) === toMarkdown(payload), 'README.md 与批注不符')
+  check(decoder.decode(files.get('README.md')) === toMarkdown(payload), 'ZIP_README')
   const images = new Map()
   for (const path of paths) images.set(path, await png(files.get(path)))
   return { review, images }

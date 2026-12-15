@@ -1,3 +1,4 @@
+import { failure } from '/src/errors.mjs'
 // Each revision is independent. An interrupted write leaves the previous record intact.
 let connection
 function database(){
@@ -24,7 +25,7 @@ export async function write(model,data,expected){
     const key=keyOf(model), store=tx.objectStore('reviews'), request=store.get(key)
     const revision=crypto.randomUUID()
     tx.oncomplete=()=>resolve(revision)
-    tx.onabort=()=>reject(tx.error||Error('另一个页面已修改此模型的批注。请先导出当前记录再刷新。'))
+    tx.onabort=()=>reject(tx.error||failure('STORAGE_CONFLICT'))
     request.onsuccess=()=>{
       if((request.result?.revision??null)!==expected){tx.abort();return}
       store.put({...data,revision},key)
