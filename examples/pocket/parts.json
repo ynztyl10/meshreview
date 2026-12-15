@@ -1,0 +1,87 @@
+{
+  "totalParts": 9,
+  "instancesOnKit": 1,
+  "steps": [
+    {
+      "step": 1,
+      "parts": [
+        {
+          "id": "Body@1",
+          "label": "机身"
+        }
+      ]
+    },
+    {
+      "step": 2,
+      "parts": [
+        {
+          "id": "Cap@1",
+          "label": "顶盖"
+        }
+      ]
+    },
+    {
+      "step": 3,
+      "parts": [
+        {
+          "id": "Grip@1",
+          "label": "握把"
+        }
+      ]
+    },
+    {
+      "step": 4,
+      "parts": [
+        {
+          "id": "Shutter@1",
+          "label": "快门"
+        }
+      ]
+    },
+    {
+      "step": 5,
+      "parts": [
+        {
+          "id": "Flash@1",
+          "label": "取景窗"
+        }
+      ]
+    },
+    {
+      "step": 6,
+      "parts": [
+        {
+          "id": "Mount@1",
+          "label": "镜座"
+        }
+      ]
+    },
+    {
+      "step": 7,
+      "parts": [
+        {
+          "id": "Ring@1",
+          "label": "外圈"
+        }
+      ]
+    },
+    {
+      "step": 8,
+      "parts": [
+        {
+          "id": "Optic@1",
+          "label": "镜头"
+        }
+      ]
+    },
+    {
+      "step": 9,
+      "parts": [
+        {
+          "id": "Glass@1",
+          "label": "镜片"
+        }
+      ]
+    }
+  ]
+}

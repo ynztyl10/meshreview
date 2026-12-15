@@ -1,0 +1,103 @@
+import { fork } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
+import { createConnection, createServer as ipcServer } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { once } from 'node:events'
+
+// Only this instance can be stopped. No PID lookup and no HTTP control endpoint.
+const address=id=>{
+  if(!/^[a-f0-9]{32}$/.test(id))throw Error('无效的工作台会话 ID')
+  const name='mr-'+id
+  if(process.platform==='win32')return '\\\\.\\pipe\\'+name
+  const dir=Buffer.byteLength(tmpdir())<=64?tmpdir():'/tmp'
+  return join(dir,name)
+}
+
+export async function stopSession(id){
+  const client=createConnection(address(id))
+  client.setTimeout(4000,()=>client.destroy(Error('等待工作台停止超时')))
+  try{
+    await once(client,'connect')
+    client.write('stop '+id+'\n')
+    const [response]=await once(client,'data')
+    if(String(response)!=='stopped')throw Error('工作台未确认停止')
+    return {ok:true,stopped:true}
+  }finally{client.destroy()}
+}
+
+export function startSession(options){
+  const worker=fork(fileURLToPath(import.meta.url),['serve-local'],{
+    detached:true,stdio:['ignore','ignore','ignore','ipc'],windowsHide:true,execArgv:[]
+  })
+  return new Promise((resolve,reject)=>{
+    const timeout=setTimeout(()=>{worker.kill();fail(Error('工作台启动超时'))},30000)
+    function fail(error){clearTimeout(timeout);reject(error)}
+    worker.once('error',fail)
+    worker.once('exit',()=>fail(Error('工作台进程启动失败')))
+    worker.once('message',result=>{
+      clearTimeout(timeout)
+      worker.unref()
+      if(result.ok)resolve(result)
+      else fail(Error(result.error))
+    })
+    worker.send(options)
+  })
+}
+
+async function serve({file,parts,port}){
+  const {createServer,demo}=await import('../src/server.mjs')
+  const {readBase}=await import('./handoff.mjs')
+  const {model}=await readBase(file||demo.file,file?parts:demo.parts)
+  const server=createServer({file,parts})
+  const listen=async n=>{
+    server.listen(n,'127.0.0.1')
+    await once(server,'listening')
+  }
+  try{await listen(port??4687)}
+  catch(e){
+    if(e.code!=='EADDRINUSE'||port!==undefined)throw e
+    await listen(0)
+  }
+  const url='http://127.0.0.1:'+server.address().port+'/'
+  for(const path of ['/boot.json','/','/model.glb','/app.mjs','/three/three.module.js']){
+    const response=await fetch(new URL(path,url),{method:'HEAD',redirect:'error',signal:AbortSignal.timeout(3000)})
+    if(!response.ok)throw Error('启动检查未通过 '+path)
+  }
+  const session=randomBytes(16).toString('hex')
+  const channel=ipcServer(socket=>{
+    socket.on('error',()=>socket.destroy())
+    socket.setTimeout(3000,()=>socket.destroy())
+    let text=''
+    socket.on('data',chunk=>{
+      text+=chunk
+      if(text.length>40)return socket.destroy()
+      if(!text.endsWith('\n'))return
+      if(text!=='stop '+session+'\n')return socket.destroy()
+      socket.removeAllListeners('data')
+      channel.close()
+      server.close(()=>socket.end('stopped'))
+      server.closeAllConnections()
+    })
+  })
+  process.umask(0o077)
+  channel.listen(address(session))
+  await once(channel,'listening')
+  return {ok:true,url,session,name:model.name,sample:!file,mode:model.explicit?'parts':'nodes',
+    count:model.parts.length,modelSha256:model.modelSha256,manifestSha256:model.manifestSha256}
+}
+
+if(process.argv[2]==='serve-local'&&process.send&&process.argv[1]===fileURLToPath(import.meta.url)){
+  process.once('disconnect',()=>process.exit(1))
+  process.once('message',async options=>{
+    try{
+      const result=await serve(options)
+      process.send(result,err=>{
+        if(err)process.exit(1)
+        process.removeAllListeners('disconnect')
+        process.disconnect()
+      })
+    }catch(e){process.send({ok:false,error:e.message},()=>process.exit(1))}
+  })
+}

@@ -1,0 +1,132 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { inspectModel } from '../src/model.mjs'
+import { compareModels, hash } from '../src/diff.mjs'
+
+// Two copies of one triangle share a material. Each has its own position stream.
+function fixture(edit = () => {}) {
+  const pos = Buffer.from(new Float32Array([0,0,0,1,0,0,0,1,0]).buffer)
+  const bin = Buffer.concat([pos,pos,Buffer.from([0,1,2,0])])
+  const g = {
+    asset:{version:'2.0'},scenes:[{nodes:[0]}],
+    nodes:[{name:'group',children:[1,2]},{name:'A',mesh:0},{name:'B',mesh:1}],
+    buffers:[{byteLength:bin.length}],
+    bufferViews:[{buffer:0,byteLength:36},{buffer:0,byteOffset:36,byteLength:36},{buffer:0,byteOffset:72,byteLength:3}],
+    accessors:[0,1].map(bufferView=>({bufferView,componentType:5126,count:3,type:'VEC3'}))
+      .concat({bufferView:2,componentType:5121,count:3,type:'SCALAR'}),
+    meshes:[0,1].map(i=>({primitives:[{attributes:{POSITION:i},indices:2,material:0}]})),
+    materials:[{pbrMetallicRoughness:{baseColorFactor:[1,0,0,1]}}]
+  }
+  edit(g,bin)
+  const bytes = Buffer.from(JSON.stringify(g))
+  const padding = Buffer.alloc((4-bytes.length%4)%4,32)
+  const j = bytes.length+padding.length
+  const words = arr=>Buffer.from(new Uint32Array(arr).buffer)
+  return Buffer.concat([words([0x46546c67,2,28+j+bin.length,j,0x4e4f534a]),bytes,padding,words([bin.length,0x004e4942]),bin])
+}
+const inspect = edit => inspectModel(fixture(edit))
+
+test('a local edit is allowed only for the designated instance', async () => {
+  const before = await inspect()
+  const after = await inspect((g,bin)=>bin.writeFloatLE(.8,12))
+  const diff = await compareModels(before,after,['A'])
+  assert.deepEqual(diff,{ok:true,changed:[{id:'A',fields:['geometry']}],unexpected:[],uncertain:[]})
+  assert.deepEqual((await compareModels(before,after)).unexpected,['A'])
+  assert.deepEqual((await compareModels(before,before,['wrong'])).uncertain,['wrong'])
+})
+
+test('shared indices and shared material changes reach other instances', async () => {
+  const before = await inspect()
+  const after = await inspect((g,bin)=>{
+    bin.set([0,2,1],72)
+    g.materials[0].pbrMetallicRoughness.baseColorFactor[1]=0.3
+  })
+  const diff = await compareModels(before,after,['A'])
+  assert(!diff.ok)
+  assert.deepEqual(diff.changed.map(c=>c.fields),[['geometry','material'],['geometry','material']])
+  assert.deepEqual(diff.unexpected,['B'])
+})
+
+test('texture data is compared at its resolved buffer view', async () => {
+  // Encoded bytes are opaque to the diff; no image decoding is needed.
+  const textured = b => inspect((g,bin)=>{
+    g.bufferViews.push({buffer:0,byteOffset:75,byteLength:1})
+    g.images=[{bufferView:3,mimeType:'image/png'}]
+    g.textures=[{source:0}]
+    g.materials[0].pbrMetallicRoughness.baseColorTexture={index:0}
+    bin[75]=b
+  })
+  const diff = await compareModels(await textured(0),await textured(1),['B'])
+  assert.deepEqual(diff.unexpected,['A'])
+  assert.deepEqual(diff.changed[0].fields,['material'])
+})
+
+test('parent transforms, hierarchy changes and scene membership are checked', async () => {
+  const before = await inspect()
+  const moved = await inspect(g=>g.nodes[0].translation=[2,0,0])
+  const diff = await compareModels(before,moved,['A'])
+  assert.deepEqual(diff.unexpected,['B'])
+  assert.deepEqual(diff.changed[0].fields,['transform'])
+  const renamed = await inspect(g=>g.nodes[0].name='group2')
+  assert.deepEqual((await compareModels(before,renamed)).changed[0].fields,['hierarchy'])
+  const reduced = await inspect(g=>g.nodes[0].children.pop())
+  assert.deepEqual((await compareModels(before,reduced)).changed,[{id:'B',fields:['removed']}])
+  assert.deepEqual((await compareModels(reduced,before)).changed,[{id:'B',fields:['added']}])
+})
+
+test('node reindexing alone is harmless for unique names; ambiguous nodes fail closed', async () => {
+  const reordered = await inspect(g=>g.nodes.splice(1,2,g.nodes[2],g.nodes[1]))
+  assert.deepEqual((await compareModels(await inspect(),reordered)).changed,[])
+  const a = await inspect(g=>delete g.nodes[2].name)
+  const b = await inspect((g,bin)=>{delete g.nodes[2].name; bin.writeFloatLE(.5,12)})
+  const result = await compareModels(a,b,['A'])
+  assert(!result.ok)
+  assert.deepEqual(result.uncertain,['node:2'])
+})
+
+test('a numerical alias cannot silently follow a different node', async () => {
+  const pack = {parts:[{id:'left',node:1},{id:'right',node:2}]}
+  const before = await inspectModel(fixture(),pack)
+  const after = await inspectModel(fixture(g=>g.nodes.splice(1,2,g.nodes[2],g.nodes[1])),pack)
+  const diff = await compareModels(before,after,['left','right'])
+  assert(!diff.ok)
+  assert.deepEqual(diff.uncertain,['left','right'])
+  await assert.rejects(compareModels(before,after,'left'),/数组/)
+})
+
+test('anonymous bindings survive pin removal and label changes only on identical GLB bytes', async () => {
+  const data = fixture(g=>delete g.nodes[2].name)
+  const parts = ['A',{id:'ring',node:2}]
+  const before = await inspectModel(data,{parts,modelSha256:await hash(data)})
+  for (const rows of [parts,[{id:'ring',node:2,label:'外圈'},'A']]) {
+    const after = await inspectModel(data,{parts:rows})
+    assert.deepEqual(await compareModels(before,after),{ok:true,changed:[],unexpected:[],uncertain:[]})
+  }
+  const edited = fixture((g,bin)=>{delete g.nodes[2].name; bin.writeFloatLE(.5,12)})
+  for (const modelSha256 of [undefined,await hash(edited)]) {
+    const after = await inspectModel(edited,{parts,modelSha256})
+    const diff = await compareModels(before,after,['A','ring'])
+    assert.equal(diff.ok,false)
+    assert.deepEqual(diff.uncertain,['ring'])
+    assert.deepEqual((await compareModels(before,after)).unexpected,['A'])
+  }
+})
+
+test('same-file anonymous rebindings require review even when the owned mesh is unchanged', async () => {
+  const data = fixture(g=>{
+    g.nodes[0].children = [3,2]
+    delete g.nodes[1].name
+    delete g.nodes[2].name
+    g.nodes.push({children:[1]})
+  })
+  const modelSha256 = await hash(data)
+  const bind = (left,right,pin) => inspectModel(data,{
+    parts:[{id:'left',node:left},{id:'right',node:right}],modelSha256:pin
+  })
+  const before = await bind(3,2,modelSha256)
+  const newRoot = await compareModels(before,await bind(1,2),['left'])
+  assert.deepEqual(newRoot,{ok:false,changed:[],unexpected:[],uncertain:['left']})
+  const swapped = await compareModels(before,await bind(2,3,modelSha256),['left','right'])
+  assert.equal(swapped.ok,false)
+  assert.deepEqual(swapped.uncertain,['left','right'])
+})

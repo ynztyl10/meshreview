@@ -1,0 +1,104 @@
+# MeshReview
+
+**给 3D 模型标出问题，限定允许修改的零件，再检查交回来的版本。**
+
+[English quick start](README.en.md) · [下载 Agent Skill](https://github.com/ynztyl10/meshreview/releases/download/v0.1.0-alpha.3/meshreview-0.1.0-alpha.3-skill.zip) · [源码与校验值](https://github.com/ynztyl10/meshreview/releases/tag/v0.1.0-alpha.3) · [MIT](LICENSE)
+
+只让 Agent 把镜片调成蓝色，结果它把外圈也改成了橙色。MeshReview 会列出两件的变化，指出哪一件超出了这条批注的授权。
+
+![同视角对比原版和修订版，外圈 Ring@1 的材质变化被标记为超出授权](docs/compare.png)
+
+## 让 Agent 帮你打开
+
+把下面这段话发给能操作本机文件和终端的 Agent。需要 Node.js 22+、npm 和支持 WebGL 2 的浏览器。
+
+> 请从 https://github.com/ynztyl10/meshreview 获取 v0.1.0-alpha.3 的 Skill 包，核对 SHA256SUMS，解压后按 SKILL.md 在本机启动。打开我附的 GLB，有零件清单就一起载入，没给模型就用示例。核对模型名称和件数，把实际链接发给我。
+
+如果已经有 Skill ZIP，可直接把包发给 Agent。需要长期使用时，将完整的 `meshreview/` 目录交给支持 Skill 的客户端。仓库内也有 [Agent 入口](AGENTS.md) 和 [Skill](skills/meshreview/SKILL.md)。
+
+## 自己启动
+
+```sh
+git clone --depth 1 --branch v0.1.0-alpha.3 https://github.com/ynztyl10/meshreview.git
+cd meshreview
+node bin/meshreview.mjs start --install
+```
+
+用浏览器打开终端返回的 `url`。这条命令在干净的项目目录中按锁文件安装所需依赖，随后后台启动服务。首次安装需要 npm 缓存或网络。网页资源和模型都在本地加载，无需账号、MCP 或建模软件。
+
+| 操作 | 命令 |
+| --- | --- |
+| 查看环境 | `node bin/meshreview.mjs doctor` |
+| 启动自己的模型 | `node bin/meshreview.mjs start "model.glb" --parts "parts.json"` |
+| 停止本次服务 | `node bin/meshreview.mjs stop SESSION`，把 SESSION 换成启动时返回的值 |
+
+服务仅监听 `127.0.0.1`，默认端口 4687 被占用时会另选端口。若需远程转发，请保留原端口和 `127.0.0.1` 主机名。浏览器记录按端口分开，换端口前请导出。喜欢前台运行时，在源码目录执行 `npm ci --ignore-scripts` 和 `npm start`，按 Ctrl+C 停止。
+
+## 先试一台九件相机
+
+在「版本对比」底部点「只改镜片」和「误改了外圈」，可以直接体验两种结果。两次对比使用独立的临时副本。
+
+![九个零件展开排列，单独选中镜片](docs/parts.png)
+
+1. 点一下镜片拆出，再点一次装回。拖动旋转，右键平移，滚轮缩放，按 `F` 适合画面。点击「全部展开」查看各个零件，收起时恢复原来的拆件状态。
+2. 按 `P` 后点镜片旁的浅色外圈，填写“只调整镜片的颜色”。看看命中的位置，**只勾选镜片**。保存后转到背面，再点批注卡回到原来的位置。
+3. 「导出交接」会提供截图、可选参考图、Markdown、JSON 和文件摘要。手动把 ZIP、原始 GLB 和原清单交给协作者。复制按钮只写入剪贴板，工作台不会自动通知 Agent。
+4. 协作者载入同一模型和清单，选择「批注 → 导入交接」。导入会替换当前记录，请先备份。拿到修订版后点击原批注恢复视角，再用「版本对比」选择这条批注和修订文件。
+
+## 使用自己的模型
+
+「打开模型」从浏览器读取本地文件。刷新页面会重新显示服务启动时的模型。也可以在启动时指定文件。
+
+```sh
+npm start -- ./examples/pocket/pocket.glb --parts ./examples/pocket/parts.json
+```
+
+支持单场景、自包含的静态 GLB 2.0 三角网格和内嵌的 PNG、JPEG。请先烘焙动画、骨骼与形态键，展开稀疏访问器，关闭 Draco、Meshopt 压缩和外部资源。暂不自动分件或修复几何。
+
+| 输入 | 操作 |
+| --- | --- |
+| 只有 GLB | 按网格节点选中、标记和比较。批注为只读，无法据此推定真实零件边界。 |
+| GLB 和零件清单 | 按实例拆回、平铺、授权或锁定。每个网格节点需归属到唯一零件。 |
+
+简单的 `parts.json` 可以只列节点名。以下例子适用于有两个独立节点的模型。
+
+```json
+{
+  "parts": [
+    { "id": "Housing", "label": "外壳" },
+    { "id": "Dial", "label": "旋钮" }
+  ]
+}
+```
+
+`id` 默认匹配 glTF 中唯一、同名的节点，整个子树归该件。也可以用 `node` 指定从 0 开始的节点索引。索引不能保证跨版本身份，尽量使用长期稳定的唯一名称。清单根节点不得重叠，不允许漏件。分步骤写法见 [相机清单](examples/pocket/parts.json)。相机由 [程序](examples/pocket/generate.mjs) 生成，`npm run example` 可重新生成。
+
+## 记录与版本检查
+
+批注按模型内容和规范化清单的 SHA-256 保存在当前站点的 IndexedDB 中。只改文件名或文件时间可找回记录。换浏览器、端口或电脑前请导出 ZIP。多个标签页写同一模型时，旧页面会拒绝覆盖较新的记录。清除站点数据会删除本机批注。
+
+- `review.json` 的 `schemaVersion` 为 1。`id` 是稳定 UUID，界面序号仅用于展示。`hit` 记录节点、网格图元、三角面、局部坐标和排除拆件位移后的装配坐标。整件批注用 `selectedId`。坐标沿用导入的 glTF 坐标系，数值未转换单位。`view` 保存正交相机、背景、展开状态及单件位移。全展开根据窗口重排。
+- 每一条的 `allowedIds` 单独生效，空数组表示只读。命中和截图只能帮助定位。模型、清单、绑定关系不符时无法直接回放。拓扑变化后，旧面号只针对原模。
+- ZIP 使用无压缩存储。请保留原始包。`checksums.json` 校验每份文本和图像的内容，无法证明发送者身份。上限为 200 条、整包 128 MiB、单张 PNG 16 MiB。当前为整包导出，请在接近容量前备份。模型不在包内，截图、备注和参考图可能包含敏感信息，请自行核对后再分享。
+- 比较包含几何属性、索引、材质、纹理、变换和层级。重新导出造成的数值或层级变化也可能被报告。检查不能判断审美质量、实际装配碰撞、设计意图或贴花宿主是否正确。快速拆出使用检视位移。
+
+命令行默认锁定所有对象。多条批注必须通过 `--issue` 选择单条 UUID。下例用同一模型验证安装。
+
+```sh
+node bin/meshreview.mjs diff examples/pocket/pocket.glb examples/pocket/pocket.glb --parts examples/pocket/parts.json
+```
+
+以下命令直接读取交接 ZIP，无需手动解压。用第一条命令返回的单条批注 ID 替换 UUID。也可以将 ZIP 换成 review.json，此时无法校验图片。
+
+```sh
+node bin/meshreview.mjs review before.glb --parts parts.json --review notes.zip
+node bin/meshreview.mjs diff before.glb after.glb --parts parts.json --review notes.zip --issue UUID
+```
+
+`diff` 退出码 `0` 表示未发现越界或身份疑点，`2` 表示有越界或需要复核，`1` 表示输入或运行错误。若新增、删除或重命名节点使原清单无法绑定，程序会报错退出 1，请先核对清单和版本。通过范围检查仍需看图验收。
+
+## 验证与参与
+
+- 已在 Node.js 22 和桌面无头 Chromium 中验证相机示例、节点模式、七个视角、拆回、空间批注、删后新增、跨刷新回放、ZIP 往返和两种修改范围。另做了 390 × 844 窄屏模拟。
+- 待验证手机真机、更多导出器与大模型、跨机器交接及外部用户首次使用。当前仅监听 127.0.0.1。此版仅通过 GitHub 分发，未发布 npm。
+- [测试与贡献](CONTRIBUTING.md) · [依赖说明](THIRD_PARTY.md) · [问题反馈模板](.github/ISSUE_TEMPLATE/bug_report.md)

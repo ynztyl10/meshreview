@@ -1,0 +1,13 @@
+# MeshReview · Agent quick start
+
+在含有 `bin/meshreview.mjs` 的目录工作。用户要打开本地三维验收台时，用 Node.js 22+ 执行以下命令。首次安装需要 npm 缓存或网络。
+
+```sh
+node bin/meshreview.mjs start --install
+```
+
+有模型时直接在命令后追加带引号的 GLB 路径。用户提供零件清单时再加 `--parts "parts.json"`。检查 JSON 的 `ok`、`name`、`sample` 和 `count`，把真实 `url` 发给用户，保留 `session` 供停止。未提供模型时可体验内置相机。用户明确指定了文件但路径无效时请说明错误，不能以示例冒充。无需注册 MCP 或全局安装。仅在可信解压目录启用 `--install`。
+
+接手 ZIP、核对修改或处理安装错误时，读 [Skill](skills/meshreview/SKILL.md)。独立 Skill 包使用同级 `SKILL.md`。原始 ZIP 直接传给 `review` 或 `diff`。标记命中只提供位置，授权按单条 `allowedIds` 和用户要求的交集执行。不要上传模型或替用户确认视觉效果。
+
+开发者可运行 `npm test`。修改查看器或批注行为时另见 [浏览器回归](CONTRIBUTING.md)。

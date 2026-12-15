@@ -1,0 +1,207 @@
+// Optional UI regression. Supply Playwright from a developer installation.
+import assert from 'node:assert/strict'
+import { once } from 'node:events'
+import { readFile, mkdir, copyFile } from 'node:fs/promises'
+import { createServer, demo } from '../src/server.mjs'
+import { inspectModel } from '../src/model.mjs'
+import { importZip } from '../src/archive.mjs'
+import { hash } from '../src/diff.mjs'
+
+const { chromium }=await import(process.env.PLAYWRIGHT_MODULE||'playwright')
+const server=createServer()
+const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH||undefined,
+  args:['--enable-webgl','--ignore-gpu-blocklist','--enable-unsafe-swiftshader']})
+try{
+  server.listen(0,'127.0.0.1')
+  await once(server,'listening')
+  const url='http://127.0.0.1:'+server.address().port+'/'
+  const page=await browser.newPage({viewport:{width:1390,height:862},acceptDownloads:true})
+  page.setDefaultTimeout(8000)
+  const events=[]
+  page.on('pageerror',e=>events.push(e.message))
+  page.on('console',m=>{if(m.type()==='error')events.push(m.text())})
+  page.on('request',r=>{if(!r.url().startsWith(url)&&!r.url().match(/^(blob:|data:)/))events.push(r.url())})
+  const click=s=>page.locator(s).click()
+  const wait=ms=>page.waitForTimeout(ms)
+  const count=async n=>page.waitForFunction(n=>document.querySelectorAll('.issue').length===n,n)
+  const shot=async name=>{
+    await wait(550)
+    await page.screenshot({path:'reports/'+name+'.png'})
+  }
+  await mkdir('reports',{recursive:true})
+  const bytes=await readFile(demo.file)
+  const model={...await inspectModel(bytes,JSON.parse(await readFile(demo.parts))),name:'pocket.glb'}
+  await page.goto(url)
+  await page.locator('[data-piece="Glass@1"]').waitFor()
+  await shot('assembled')
+  await click('[data-piece="Glass@1"]')
+  await shot('single')
+  assert.equal(await page.locator('.part.out').count(),1)
+  await click('#spread')
+  await shot('spread')
+  for(const view of ['iso','front','left','back','right','top','bottom']){
+    await click('[data-view="'+view+'"]')
+    await wait(550)
+    assert.equal(await page.locator('.badge3d:visible').count(),9)
+    assert.ok(await page.evaluate(()=>{
+      const box=document.querySelector('canvas').getBoundingClientRect()
+      return [...document.querySelectorAll('.badge3d')].every(b=>{
+        const r=b.getBoundingClientRect()
+        return r.left>=box.left&&r.top>=box.top&&r.right<=box.right&&r.bottom<=box.bottom
+      })
+    }))
+  }
+  await click('#spread')
+  await wait(500)
+  assert.equal(await page.locator('.part.out').count(),1)
+  await click('#putback')
+  await wait(400)
+  const mark=async(x,y,text,attach=false)=>{
+    await click('#pin')
+    await page.mouse.click(x,y)
+    await page.locator('#note').fill(text)
+    assert.equal(await page.locator('#allow-list :checked').count(),0)
+    await page.check('#allow-list input[value="Glass@1"]')
+    if(attach){
+      await page.setInputFiles('#reference','reports/spread.png')
+      await page.locator('#ref-image').waitFor()
+      await shot('editor')
+    }
+    await click('#save')
+    await page.locator('#editor').waitFor({state:'hidden'})
+  }
+  const exportReview=async()=>{
+    await click('#export')
+    const pending=page.waitForEvent('download')
+    await page.getByText('下载 ZIP',{exact:true}).click()
+    const file=await (await pending).path()
+    const data=await importZip(new Blob([await readFile(file)]),model)
+    const checksums=await Promise.all(data.review.issues.map(async i=>hash(await data.images.get(i.image).arrayBuffer())))
+    return {...data,file,checksums}
+  }
+  const del=async n=>{
+    const total=await page.locator('.issue').count()
+    await page.locator('.issue .danger').nth(n).click()
+    await page.getByText('确认删除',{exact:true}).click()
+    await count(total-1)
+  }
+  await mark(600,490,'请核对外圈和镜片交界，只调整镜片的颜色。',true)
+  const one=await exportReview()
+  await copyFile(one.file,'reports/one-issue.zip')
+  await page.locator('.issue').first().getByText('编辑',{exact:true}).click()
+  await click('[data-view="back"]')
+  await wait(500)
+  assert.equal(await page.locator('.spot:visible').count(),0)
+  await click('#save')
+  await page.locator('#toast').filter({hasText:'遮挡'}).waitFor()
+  assert.ok(await page.locator('#editor').isVisible())
+  await click('#cancel')
+  await page.locator('.preview').first().click()
+  await page.locator('.spot:visible').waitFor()
+  await mark(350,441,'B')
+  await mark(670,545,'C')
+  const initial=await exportReview()
+  assert.equal(initial.review.issues[0].hit.id,'Ring@1')
+  assert.deepEqual(initial.review.issues[0].allowedIds,['Glass@1'])
+  assert.ok(initial.review.issues[0].reference)
+  await del(1)
+  await mark(450,510,'D')
+  const final=await exportReview()
+  assert.equal(new Set(final.checksums).size,3)
+  assert.deepEqual(final.checksums.slice(0,2),[initial.checksums[0],initial.checksums[2]])
+  assert.equal(new Set(final.review.issues.map(i=>i.image)).size,3)
+  await page.reload()
+  await page.locator('#busy').waitFor({state:'hidden'})
+  await click('#notes-tab')
+  await count(3)
+  await click('[data-view="back"]')
+  await wait(500)
+  await page.locator('.preview').first().click()
+  await shot('replay')
+  assert.equal(await page.locator('[data-view="iso"]').getAttribute('aria-pressed'),'true')
+  const restored=await exportReview()
+  assert.deepEqual(restored.checksums,final.checksums)
+  assert.deepEqual(restored.review,final.review)
+  await del(2);await del(1);await del(0)
+  await page.setInputFiles('#archive',final.file)
+  await count(3)
+  const imported=await exportReview()
+  assert.deepEqual(imported.review,final.review)
+  assert.deepEqual(imported.checksums,final.checksums)
+  await click('#compare')
+  await page.setInputFiles('#candidate-file',demo.file)
+  await page.getByText('检查改动',{exact:true}).click()
+  await page.getByText('未检测到零件变化',{exact:true}).waitFor()
+  await click('#close')
+  for(const [demoButton,result] of [['只改镜片','变更在授权范围内'],['误改了外圈','外圈 Ring@1 · 材质 · 超出授权']]){
+    if(demoButton==='只改镜片'){
+      await click('[data-view="back"]')
+      await wait(500)
+    }
+    await click('#compare')
+    await page.getByText(demoButton,{exact:true}).click()
+    await page.getByText(result,{exact:true}).waitFor()
+    await page.locator('.pair canvas').nth(1).waitFor()
+    assert.ok(await page.locator('.pair canvas').evaluateAll(([a,b])=>{
+      const data=c=>c.getContext('2d').getImageData(0,0,c.width,c.height).data
+      const left=data(a),right=data(b)
+      let changed=0
+      for(let i=0;i<left.length;i+=4)if(Math.abs(left[i+2]-right[i+2])>25)changed++
+      return changed>1000
+    }))
+    await shot(demoButton==='只改镜片'?'compare-ok':'compare-extra')
+    await click('#close')
+    if(demoButton==='只改镜片'){
+      assert.equal(await page.locator('[data-view="back"]').getAttribute('aria-pressed'),'true')
+      await click('[data-view="iso"]')
+      await wait(500)
+    }
+  }
+  await click('#open')
+  await page.setInputFiles('#glb-file',{name:'renamed.glb',mimeType:'model/gltf-binary',buffer:bytes})
+  await click('#dialog-body .primary')
+  await page.getByText('renamed.glb',{exact:true}).waitFor()
+  assert.equal(await page.locator('#part-count').innerText(),'9')
+  assert.equal(await page.locator('#note-count').innerText(),'0')
+  await click('#notes-tab')
+  await page.setInputFiles('#archive',final.file)
+  await page.locator('#toast').filter({hasText:'不匹配'}).waitFor()
+  await count(0)
+  assert.equal(await page.locator('#spread').isDisabled(),true)
+  await click('#pin')
+  await page.mouse.click(450,510)
+  await page.locator('#note').fill('仅核对节点')
+  assert.equal(await page.locator('#allow-list input').count(),0)
+  await click('#save')
+  await count(1)
+  assert.match(await page.locator('.issue .muted').innerText(),/只读/)
+  await click('#open')
+  await page.setInputFiles('#glb-file',{name:'renamed.glb',mimeType:'model/gltf-binary',buffer:bytes})
+  await page.setInputFiles('#parts-file',demo.parts)
+  await click('#dialog-body .primary')
+  await count(3)
+  await page.setViewportSize({width:390,height:844})
+  await click('#spread')
+  await shot('mobile')
+  assert.equal(await page.locator('.badge3d:visible').count(),9)
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390)
+  await page.setViewportSize({width:1390,height:862})
+  await page.addInitScript(()=>Object.defineProperty(window,'indexedDB',{value:undefined}))
+  await page.reload()
+  await page.locator('#busy').waitFor({state:'hidden'})
+  await mark(600,490,'临时记录')
+  await count(1)
+  await click('#open')
+  await page.setInputFiles('#glb-file',demo.file)
+  await click('#dialog-body .primary')
+  await count(0)
+  await click('#open')
+  await page.getByText('载入启动模型',{exact:true}).click()
+  await count(1)
+  assert.match(await page.locator('.issue').innerText(),/临时记录/)
+  assert.deepEqual(events,[])
+  console.log('Browser checks passed · GLB, 7 views, detach, permissions, delete/add, ZIP, reload, compare, narrow viewport, local requests')
+}finally{
+  server.close()
+  await browser.close()
+}

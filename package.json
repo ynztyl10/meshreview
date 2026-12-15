@@ -1,0 +1,50 @@
+{
+  "name": "meshreview",
+  "version": "0.1.0-alpha.3",
+  "private": true,
+  "description": "Local GLB inspection, spatial feedback and bounded model comparisons",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "meshreview": "bin/meshreview.mjs"
+  },
+  "scripts": {
+    "start": "node ./bin/meshreview.mjs",
+    "test": "node --test test/*.test.mjs",
+    "check:browser": "node test/browser.mjs",
+    "bundle": "node tools/bundle.mjs",
+    "example": "node examples/pocket/generate.mjs"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "web/",
+    "examples/pocket/",
+    "skills/",
+    "tools/bundle.mjs",
+    "AGENTS.md",
+    "README.md",
+    "THIRD_PARTY.md",
+    "CONTRIBUTING.md",
+    ".github/ISSUE_TEMPLATE/bug_report.md",
+    "test/",
+    "LICENSE",
+    "docs/compare.png",
+    "docs/parts.png",
+    "README.en.md"
+  ],
+  "dependencies": {
+    "three": "0.181.1"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ynztyl10/meshreview.git"
+  },
+  "bugs": {
+    "url": "https://github.com/ynztyl10/meshreview/issues"
+  },
+  "homepage": "https://github.com/ynztyl10/meshreview#readme"
+}

@@ -1,0 +1,4 @@
+interface:
+  display_name: "MeshReview 三维验收台"
+  short_description: "启动本地 GLB 工作台，读取空间批注并检查每个零件的修改范围"
+  default_prompt: "用 $meshreview 打开我的 GLB 模型，把本机验收链接发给我。"
