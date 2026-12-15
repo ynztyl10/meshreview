@@ -44,6 +44,15 @@ export async function replaceRevision(live, session, root, bytes, id, submission
     assert.equal(data.published, true)
     return data.revision
   }
+  // A broken replacement must leave the currently open comparison usable.
+  const broken = Buffer.from(recolorPocket(bytes))
+  const end = 20 + broken.readUInt32LE(12)
+  const g = JSON.parse(broken.subarray(20,end))
+  const lens = g.nodes.find(n => n.name === 'Glass@1')
+  g.accessors[g.meshes[lens.mesh].primitives[0].attributes.POSITION].min = null
+  broken.fill(32,20,end).write(JSON.stringify(g),20)
+  await writeFile(join(root,'lens.glb'),broken)
+  await assert.rejects(publish(), /顶点边界/)
   // A text reply must not invalidate the heatmap for an unchanged revision.
   await session.call('reply_issue', {id, submission, text:'仍在核对'})
   await live.locator('.responses').filter({hasText:'仍在核对'}).waitFor()

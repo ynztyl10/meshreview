@@ -233,7 +233,10 @@ test('publication checks one issue only, freezes source and revision bytes and c
   assert.equal((await get(replacement.revision.url)).status,404)
 })
 
-for (const [fault, reason] of [['NaN', /顶点坐标/], ['bad index', /索引越界/], ['partial face', /三角网格不完整/]]) {
+for (const [fault, reason] of [
+  ['NaN', /顶点坐标/], ['bad index', /索引越界/], ['partial face', /三角网格不完整/],
+  ['null bounds', /顶点边界/], ['stale bounds', /顶点边界/]
+]) {
   test('invalid lens revision preserves cursor, candidate and download URL · '+fault, async t => {
     const root = await temporary(t)
     const {send, call, get} = await fixture(t, {root})
@@ -252,7 +255,9 @@ for (const [fault, reason] of [['NaN', /顶点坐标/], ['bad index', /索引越
     if (fault === 'NaN') changed.writeFloatLE(NaN, offset(pos))
     else if (fault === 'bad index') changed.writeUInt16LE(pos.count, offset(indices))
     else {
-      indices.count--
+      if (fault === 'null bounds') pos.min = null
+      else if (fault === 'stale bounds') pos.max = [1000,1000,1000]
+      else indices.count--
       changed.fill(32,20,end).write(JSON.stringify(g),20)
     }
     await writeFile(join(root,file), changed)

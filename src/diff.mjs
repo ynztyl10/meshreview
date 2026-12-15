@@ -17,6 +17,62 @@ function ref(list, index, kind) {
 const sizes = {5120:1, 5121:1, 5122:2, 5123:2, 5125:4, 5126:4}
 const widths = {SCALAR:1, VEC2:2, VEC3:3, VEC4:4}
 const indexTypes = [5121,5123,5125]
+const readers = {5120:'getInt8',5121:'getUint8',5122:'getInt16',5123:'getUint16',5125:'getUint32',5126:'getFloat32'}
+
+// GLTFLoader uses POSITION bounds for culling and framing. If both are absent
+// it can compute them from geometry. Never pass partial or stale bounds through.
+function checkBounds(data, {min, max, componentType}) {
+  if (min === undefined && max === undefined) return
+  const valid = v => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite)
+  if (!valid(min) || !valid(max)) throw new Error('GLB 顶点边界需要三维 min 和 max')
+  const view = new DataView(data.buffer, data.byteOffset, data.byteLength)
+  const size = sizes[componentType], read = readers[componentType]
+  // Bounds are stored before normalization, including for quantized vertices.
+  for (let axis=0; axis<3; axis++) {
+    let low = Infinity, high = -Infinity
+    for (let i=axis*size; i<data.length; i+=3*size) {
+      const value = view[read](i,true)
+      low = Math.min(low,value)
+      high = Math.max(high,value)
+    }
+    const lower = componentType === 5126 ? Math.fround(min[axis]) : min[axis]
+    const upper = componentType === 5126 ? Math.fround(max[axis]) : max[axis]
+    if (low !== lower || high !== upper) throw new Error('GLB 顶点边界与实际坐标不符')
+  }
+}
+
+// Keep the original index stream in the fingerprint (including winding and
+// repeated corners). Gather each referenced attribute row once, in first-use
+// order. Unused rows may belong to an entirely different part.
+function usedVertices(data, componentType, count) {
+  const view = new DataView(data.buffer, data.byteOffset, data.byteLength)
+  const size = sizes[componentType], read = readers[componentType]
+  const seen = new Uint8Array(count)
+  const rows = new Uint32Array(Math.min(count, data.length/size))
+  let n = 0
+  for (let i=0; i<data.length; i+=size) {
+    const index = view[read](i,true)
+    if (!seen[index]) {
+      seen[index] = 1
+      rows[n++] = index
+    }
+  }
+  return rows.subarray(0,n)
+}
+
+async function fingerprint(accessor, rows) {
+  const {data,type,componentType,normalized,count} = accessor
+  let bytes = data
+  if (rows) {
+    const size = data.length/count
+    bytes = new Uint8Array(rows.length*size)
+    for (let i=0; i<rows.length; i++) {
+      const start = rows[i]*size
+      bytes.set(data.subarray(start,start+size),i*size)
+    }
+  }
+  return {type,componentType,normalized,count:rows?.length ?? count,sha:await hash(bytes)}
+}
 
 // Scan the packed bytes once per accessor, even when many primitives share it.
 // Accessor min/max metadata cannot establish that the underlying data is valid.
@@ -71,7 +127,7 @@ async function resources(g, bin) {
       for (let i=0, offset=start; i<count; i++,offset+=stride) data.set(src.subarray(offset,offset+size), i*size)
     }
     indexMaxima.push(inspectValues(data, a))
-    attrs.push({ type, componentType, count, normalized:!!a.normalized, sha:await hash(data) })
+    attrs.push({ type, componentType, count, normalized:!!a.normalized, data })
   }
   const images = []
   for (const img of g.images ?? []) {
@@ -95,7 +151,8 @@ export async function fingerprintParts(g, bin, tree, parts) {
   const {attrs,materials,indexMaxima} = await resources(g, bin)
   const quantized = g.extensionsUsed?.includes('KHR_mesh_quantization') ||
     g.extensionsRequired?.includes('KHR_mesh_quantization')
-  const meshes = (g.meshes ?? []).map(mesh => {
+  const checked = new Set(), signatures = new Map(), meshes = []
+  for (const mesh of g.meshes ?? []) {
     if (!mesh.primitives.length) throw new Error('GLB 网格没有图元')
     const geometry=[], material=[]
     for (const p of mesh.primitives) {
@@ -115,16 +172,31 @@ export async function fingerprintParts(g, bin, tree, parts) {
         const max = indexMaxima[p.indices]
         if (max >= pos.count || max === restart) throw new Error('三角面索引越界')
       }
-      const streams = Object.entries(p.attributes).map(([k,i])=>{
+      const position = p.attributes.POSITION
+      if (!checked.has(position)) {
+        checkBounds(pos.data,g.accessors[position])
+        checked.add(position)
+      }
+      // Cache only digests. A shared stream may have different subsets per
+      // primitive, and the packed vertex buffers should not escape inspection.
+      let rows
+      const streams = []
+      for (const [k,i] of Object.entries(p.attributes)) {
         const accessor=ref(attrs,i,k)
         if (accessor.count!==pos.count) throw new Error('顶点属性数量不一致')
-        return [k,accessor]
-      })
-      geometry.push({mode,indices,attributes:Object.fromEntries(streams)})
+        const key = i + ':' + p.indices
+        if (!signatures.has(key)) {
+          if (indices) rows ??= usedVertices(indices.data,indices.componentType,pos.count)
+          signatures.set(key,await fingerprint(accessor,rows))
+        }
+        streams.push([k,signatures.get(key)])
+      }
+      if (indices && !signatures.has(p.indices)) signatures.set(p.indices,await fingerprint(indices))
+      geometry.push({mode,indices:signatures.get(p.indices) ?? null,attributes:Object.fromEntries(streams)})
       material.push(p.material === undefined ? null : ref(materials,p.material,'material'))
     }
-    return {geometry,material}
-  })
+    meshes.push({geometry,material})
+  }
   for (const part of parts) {
     const elements = part.nodes.map(i => {
       const path = [], transform = []
