@@ -171,7 +171,7 @@ export async function fingerprintParts(g, bin, tree, parts) {
         // WebGL 2 reserves the largest representable value for primitive restart.
         const restart = 2 ** (8 * sizes[indices.componentType]) - 1
         const max = indexMaxima[p.indices]
-        if (max >= pos.count || max === restart) throw failure('GLB_INDEX_RANGE')
+        if (max === undefined || max >= pos.count || max === restart) throw failure('GLB_INDEX_RANGE')
       }
       const position = p.attributes.POSITION
       if (!checked.has(position)) {

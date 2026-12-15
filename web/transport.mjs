@@ -1,6 +1,7 @@
 import { failure, fromResponse } from '../src/errors.mjs'
 import { parseManifest } from '../src/model.mjs'
 
+/** @param {string} url */
 async function asset(url) {
   const response = await fetch(url)
   if (!response.ok) throw failure('BOOT_ASSET', url)
@@ -14,7 +15,9 @@ export async function loadWorkbench() {
   return { options, bytes, manifest }
 }
 
+/** @param {string} token @param {AbortSignal} signal */
 export function createAgentRequest(token, signal) {
+  /** @param {string} path @param {Blob} [body] @param {number} [cursor] */
   return async function request(path, body, cursor) {
     const url = new URL(path, location.origin)
     if (url.origin !== location.origin || !url.pathname.startsWith('/agent/'))

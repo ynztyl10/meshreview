@@ -119,6 +119,7 @@ test('input errors identify the file role without exposing paths across CLI and 
     ['revisionModel', 'diff', demo.file, absent],
     ['manifest', 'diff', demo.file, demo.file, '--parts', absent],
     ['review', 'review', demo.file, '--review', absent + '.zip'],
+    ['review', 'review', demo.file, '--review', absent + '.json'],
     ['baseModel', 'start', absent],
     ['manifest', 'mcp', demo.file, '--parts', absent]
   ]) {

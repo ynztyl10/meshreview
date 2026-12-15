@@ -31,7 +31,7 @@ async function receiveZip(req, model) {
 }
 
 async function readRevision(root, file, capacity, signal) {
-  if (typeof file !== 'string' || path.win32.isAbsolute(file) || /[:\0]/.test(file) ||
+  if (path.win32.isAbsolute(file) || /[:\0]/.test(file) ||
       file.split(/[\\/]/).includes('..') || path.extname(file).toLowerCase() !== '.glb') {
     throw failure('REVISION_PATH')
   }
@@ -54,6 +54,11 @@ async function readRevision(root, file, capacity, signal) {
   } finally { await handle.close() }
 }
 
+/**
+ * @typedef {{file?: string, parts?: string, port?: number, root?: string}} SessionOptions
+ * @typedef {{id?:string, cursor?:number, timeoutMs?:number, submission?:string, images?:boolean, text?:string, file?:string}} ToolArguments
+ * @param {SessionOptions} [options]
+ */
 export async function createReviewSession({file, parts, port = 0, root} = {}) {
   if (file === '' || parts === '' || (parts && !file)) throw failure('INVALID_MODEL_PATH')
   if (root !== undefined) {
@@ -131,8 +136,9 @@ export async function createReviewSession({file, parts, port = 0, root} = {}) {
     reject(404, 'RESOURCE_NOT_FOUND')
   }
 
+  /** @param {ToolArguments} args @param {AbortSignal} [signal] */
   async function wait({cursor:after, timeoutMs = 25000}, signal) {
-    if (!Number.isSafeInteger(after) || after < 0 ||
+    if (after === undefined || !Number.isSafeInteger(after) || after < 0 ||
         !Number.isInteger(timeoutMs) || timeoutMs < 100 || timeoutMs > 30000) {
       throw failure('INVALID_WAIT')
     }
@@ -141,7 +147,7 @@ export async function createReviewSession({file, parts, port = 0, root} = {}) {
         clearTimeout(timer)
         signal?.removeEventListener('abort', wake)
         waiters.delete(wake)
-        resolve()
+        resolve(undefined)
       }
       const timer = setTimeout(wake, timeoutMs)
       waiters.add(wake)
@@ -151,10 +157,12 @@ export async function createReviewSession({file, parts, port = 0, root} = {}) {
     return { ...checkpoint(), changed:cursor !== after }
   }
 
+  /** @param {{id:string, allowedIds:string[]}} issue @param {ToolArguments} args @param {AbortSignal} [signal] */
   async function publish(issue, {file, submission}, signal) {
     if (!root) throw failure('ROOT_REQUIRED')
     if (!issue.allowedIds.length) throw failure('ISSUE_READ_ONLY')
     if (publishing) throw failure('PUBLISH_BUSY')
+    if (typeof file !== 'string') throw failure('REVISION_PATH')
     publishing = true
     try {
       const {id} = issue
@@ -180,6 +188,7 @@ export async function createReviewSession({file, parts, port = 0, root} = {}) {
     } finally { publishing = false }
   }
 
+  /** @param {string} tool @param {ToolArguments} [args] @param {AbortSignal} [signal] */
   async function call(tool, args = {}, signal) {
     active(signal)
     if (tool === 'open_workbench') return {data:{ ...checkpoint(), url, name, count:model.parts.length,
@@ -230,7 +239,8 @@ export async function createReviewSession({file, parts, port = 0, root} = {}) {
   const server = createServer({file, parts, agent:{boot, modelBytes, partsBytes, handle}})
   server.listen(port, '127.0.0.1')
   await once(server, 'listening')
-  const url = 'http://127.0.0.1:' + server.address().port + '/'
+  const address = /** @type {import('node:net').AddressInfo} */ (server.address())
+  const url = 'http://127.0.0.1:' + address.port + '/'
   // Stop browser access at EOF, even if the transport is still flushing replies.
   let stopped
   function stopListening() {

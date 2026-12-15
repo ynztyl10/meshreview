@@ -12,6 +12,7 @@ const pngPath = /^(?:images|references)\/[a-f0-9-]{36}\.png$/
 const required = ['review.json', 'README.md', 'checksums.json']
 const entryLimit = name => name === 'checksums.json' ? 65536 : name.endsWith('.png') ? 16 * MiB : 8 * MiB
 
+/** @param {unknown} ok @param {import('./error-schema.mjs').ErrorCode} [code] */
 function check(ok, code = 'INVALID_ZIP') {
   if (!ok) throw failure(code)
 }

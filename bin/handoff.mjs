@@ -1,7 +1,7 @@
 import { failure } from '../src/errors.mjs'
 import { readInput } from './diagnostics.mjs'
 import { openAsBlob } from 'node:fs'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, join } from 'node:path'
 import { inspectRevision } from '../src/revision.mjs'
 import { inspectModel, parseManifest } from '../src/model.mjs'
@@ -16,14 +16,19 @@ export async function readBase(file, partsFile) {
 export async function readHandoff(model, reviewFile) {
   if (!reviewFile) throw failure('REVIEW_REQUIRED')
   const ext = extname(reviewFile).toLowerCase()
+  if (ext !== '.zip' && ext !== '.json') throw failure('REVIEW_FORMAT')
+  const source = await readInput('review', async () => {
+    // Node 22 openAsBlob may replace ENOENT with a generic ERR_INVALID_ARG_VALUE.
+    // Keep the actual size checks on the blob used below.
+    if (!(await stat(reviewFile)).isFile()) throw failure('FILE_REQUIRED')
+    return openAsBlob(reviewFile)
+  })
   if (ext === '.zip') {
     const { importZip } = await import('../src/archive.mjs')
-    const result = await importZip(await readInput('review', () => openAsBlob(reviewFile)), model)
+    const result = await importZip(source, model)
     return { ...result, attachmentChecks: 'sha256' }
   }
-  if (ext !== '.json') throw failure('REVIEW_FORMAT')
   // Apply the same document limits as the ZIP reader. Never look up adjacent images.
-  const source = await readInput('review', () => openAsBlob(reviewFile))
   if (source.size > 8 * 1024 ** 2) throw failure('REVIEW_TOO_LARGE')
   const bytes = await source.arrayBuffer()
   let payload
@@ -67,6 +72,7 @@ export async function reviewCommand([file], { parts, review: reviewFile, issue, 
   return { ok: true, attachmentChecks, model: review.model, issues, extracted }
 }
 
+/** @param {string[]} files @param {{parts?:string,review?:string,issue?:string}} [options] */
 export async function diffCommand([before, after], { parts, review: reviewFile, issue } = {}) {
   if (issue !== undefined && !reviewFile) throw failure('ISSUE_REQUIRES_REVIEW')
   const { model, manifest } = await readBase(before, parts)

@@ -6,7 +6,7 @@
 
 - 在 `src/` 实现模型、批注和比对规则。CLI、MCP 和工作台都调用 `inspectRevision`，传入本次允许修改的零件 ID。原文件的摘要只绑定原文件，修订版继续沿用同一份零件映射。
 - `web/transport.mjs` 负责启动资源和 Agent 请求，`web/compare.mjs` 负责版本对比，`web/dialog.mjs` 管理弹窗和清理回调。创建监听器或独立查看器后，用 `onDialogClose` 注册清理函数。
-- 业务异常使用 `throw failure('MANIFEST_EMPTY', part.id)`。在 `src/en.mjs`、`src/zh.mjs` 同时登记稳定的错误码和位置参数。只传必要的字符串或数字，避免包含令牌、绝对路径或原始文件内容。
+- 业务异常使用 `throw failure('MANIFEST_EMPTY', part.id)`。先在 `src/error-schema.mjs` 登记错误码和参数类型，再在 `src/en.mjs` 和 `src/zh.mjs` 填写对应文案。参数只接受有限数值或字符串，字符串上限为 256 个 UTF-16 码元。避免包含令牌、绝对路径或原始文件内容。
 - CLI 和 MCP 通过 `diagnostic` 输出错误，网页用 `describe` 展示。测试用 `assert.rejects(operation, { code: 'MANIFEST_EMPTY' })` 断言业务行为。文案和参数单独验证。JSON-RPC 协议错误仍使用数字码。
 
 开发工具单独安装，CI 使用 Node.js 24 执行以下检查。
@@ -16,7 +16,7 @@ npm ci --prefix tools --ignore-scripts
 npm run check
 ```
 
-ESLint 扫描运行代码、工具、示例和测试。类型检查覆盖错误类型、语言表和诊断适配器。Prettier 检查本次新增模块和配置，范围在 `tools/package.json` 中维护。可运行 `npm --prefix tools run format -- --write` 格式化这些文件。
+ESLint 扫描运行代码、工具、示例和测试，按导入来源检查可静态解析的错误码和参数。动态值在运行时校验。错误协议、语言表和诊断适配器使用严格类型检查。核心模型、对比、交接和 MCP 等模块通过 `tools/tsconfig.core.json` 做增量检查，仍允许隐式 `any`。Prettier 检查本次新增模块和配置，范围在 `tools/package.json` 中维护。可运行 `npm --prefix tools run format -- --write` 格式化这些文件。
 
 ## 本地验证
 
@@ -28,6 +28,8 @@ npm run bundle
 ```
 
 `npm test` 使用 Node 自带的测试器，检查零件归属、共享资源、授权、导入导出、HTTP、命令行、MCP stdio 会话和双向距离。热力图测试包含与逐三角面穷举结果的对照。示例文件由生成器重建，提交样例变动前请复查生成器及两份输出。
+
+`test/fixtures` 保存两个历史标签导出的原始 ZIP，以 Base64 编码。样本来自 `v0.1.0-alpha.3` 和 `v0.2.0-alpha.1` 的相机示例，包含可编辑和只读批注、截图及参考图。新增版本时保留旧样本，避免用当前导出器覆盖历史数据。
 
 在源码目录运行 `npm run bundle` 会从同一份 Skill 和运行程序生成独立 Skill ZIP 与源码 ZIP，并写入只含本次两个下载文件的 `dist/SHA256SUMS`。前者仅带启动、检视和交接所需的文件。新增文件后请核对 `tools/bundle.mjs` 的清单。用全新目录验证解压安装，避免混入已有依赖。npm 的 tgz 不含完整源码锁文件，重新打包请用源码 ZIP。
 

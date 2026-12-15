@@ -21,11 +21,13 @@ const core=[
   'examples/pocket/parts.json','examples/pocket/pocket.glb','examples/pocket/generate.mjs'
 ]
 const skill=['SKILL.md','agents/openai.yaml'].map(name=>'skills/meshreview/'+name)
-const tests=['agent','errors','archive','bridge','demo','diff','handoff','heatmap','layout','mcp','model','review','server','visibility']
+const tests=['agent','errors','history','archive','bridge','demo','diff','handoff','heatmap','layout','mcp','model','review','server','visibility']
   .map(name=>'test/'+name+'.test.mjs')
-const source=[...core,...skill,...tests,'test/browser.mjs','test/browser-agent.mjs','test/browser-preview.mjs','.gitignore','.gitattributes','AGENTS.md',
+const source=[...core,...skill,...tests,
+  'test/fixtures/v0.1.0-alpha.3.zip.b64','test/fixtures/v0.2.0-alpha.1.zip.b64',
+  'test/browser.mjs','test/browser-agent.mjs','test/browser-preview.mjs','.gitignore','.gitattributes','AGENTS.md',
   'CONTRIBUTING.md','README.md','README.en.md','docs/compare.png','docs/parts.png','docs/heatmap.png',
-  'tools/package.json','tools/package-lock.json','tools/eslint.config.mjs','tools/tsconfig.json','tools/prettier.json',
+  'tools/package.json','tools/package-lock.json','tools/eslint.config.mjs','tools/lint.test.mjs','tools/tsconfig.json','tools/tsconfig.core.json','tools/prettier.json',
   'test/package.json','test/package-lock.json','tools/coverage.mjs',
   '.github/ISSUE_TEMPLATE/bug_report.md','.github/workflows/checks.yml','tools/bundle.mjs']
 fs.mkdirSync('dist',{recursive:true})

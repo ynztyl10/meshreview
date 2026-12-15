@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "devDependencies": {
+    "@eslint-community/eslint-utils": "4.10.1",
     "@eslint/js": "10.0.1",
     "@types/node": "22.20.8",
     "eslint": "10.17.0",
@@ -11,9 +12,9 @@
     "typescript": "5.9.3"
   },
   "scripts": {
-    "check": "npm run lint && npm run types && npm run format -- --check",
+    "check": "npm run lint && node --test lint.test.mjs && npm run types && npm run format -- --check",
     "lint": "cd .. && eslint --config tools/eslint.config.mjs bin src web test tools examples",
-    "types": "tsc -p tsconfig.json",
-    "format": "cd .. && prettier --config tools/prettier.json bin/diagnostics.mjs src/errors.mjs src/error-schema.mjs src/en.mjs src/zh.mjs src/revision.mjs web/dialog.mjs web/compare.mjs web/language.mjs web/transport.mjs test/errors.test.mjs tools/eslint.config.mjs tools/tsconfig.json tools/package.json"
+    "types": "tsc -p tsconfig.json && tsc -p tsconfig.core.json",
+    "format": "cd .. && prettier --config tools/prettier.json bin/diagnostics.mjs src/errors.mjs src/error-schema.mjs src/en.mjs src/zh.mjs src/revision.mjs web/dialog.mjs web/compare.mjs web/language.mjs web/transport.mjs test/errors.test.mjs tools/eslint.config.mjs tools/tsconfig.json tools/tsconfig.core.json tools/lint.test.mjs test/browser-preview.mjs test/history.test.mjs tools/package.json"
   }
 }

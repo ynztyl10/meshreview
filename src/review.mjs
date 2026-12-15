@@ -5,6 +5,7 @@ const SHA = /^[0-9a-f]{64}$/
 const backgrounds = ['soft', 'gray', 'dark', 'light']
 const views = ['iso', 'front', 'back', 'left', 'right', 'top', 'bottom', 'free']
 
+/** @param {unknown} ok @param {import('./error-schema.mjs').ErrorCode} code */
 function check(ok, code) {
   if (!ok) throw failure(code)
 }
