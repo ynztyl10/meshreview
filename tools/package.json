@@ -1,0 +1,19 @@
+{
+  "name": "meshreview-quality",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/node": "22.20.8",
+    "eslint": "10.17.0",
+    "globals": "17.15.0",
+    "prettier": "3.10.3",
+    "typescript": "5.9.3"
+  },
+  "scripts": {
+    "check": "npm run lint && npm run types && npm run format -- --check",
+    "lint": "cd .. && eslint --config tools/eslint.config.mjs bin src web test tools examples",
+    "types": "tsc -p tsconfig.json",
+    "format": "cd .. && prettier --config tools/prettier.json bin/diagnostics.mjs src/errors.mjs src/en.mjs src/zh.mjs src/revision.mjs web/dialog.mjs web/compare.mjs web/language.mjs web/transport.mjs test/errors.test.mjs tools/eslint.config.mjs tools/tsconfig.json tools/package.json"
+  }
+}

@@ -2,6 +2,22 @@
 
 欢迎用可复现的问题、原创小模型和测试改进 MeshReview。贡献请沿用项目的 [MIT 许可](LICENSE)。请仅提交你有权发布的内容，勿提交客户文件和私人批注。
 
+## 模块与错误约定
+
+- 在 `src/` 实现模型、批注和比对规则。CLI、MCP 和工作台都调用 `inspectRevision`，传入本次允许修改的零件 ID。原文件的摘要只绑定原文件，修订版继续沿用同一份零件映射。
+- `web/transport.mjs` 负责启动资源和 Agent 请求，`web/compare.mjs` 负责版本对比，`web/dialog.mjs` 管理弹窗和清理回调。创建监听器或独立查看器后，用 `onDialogClose` 注册清理函数。
+- 业务异常使用 `throw failure('MANIFEST_EMPTY', part.id)`。在 `src/en.mjs`、`src/zh.mjs` 同时登记稳定的错误码和位置参数。只传必要的字符串或数字，避免包含令牌、绝对路径或原始文件内容。
+- CLI 和 MCP 通过 `diagnostic` 输出错误，网页用 `describe` 展示。测试用 `assert.rejects(operation, { code: 'MANIFEST_EMPTY' })` 断言业务行为。文案和参数单独验证。JSON-RPC 协议错误仍使用数字码。
+
+开发工具单独安装，CI 使用 Node.js 24 执行以下检查。
+
+```sh
+npm ci --prefix tools --ignore-scripts
+npm run check
+```
+
+ESLint 扫描运行代码、工具、示例和测试。类型检查覆盖错误类型、语言表和诊断适配器。Prettier 检查本次新增模块和配置，范围在 `tools/package.json` 中维护。可运行 `npm --prefix tools run format -- --write` 格式化这些文件。
+
 ## 本地验证
 
 ```sh

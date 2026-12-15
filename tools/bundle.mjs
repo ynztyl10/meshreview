@@ -25,6 +25,7 @@ const tests=['agent','errors','archive','bridge','demo','diff','handoff','heatma
   .map(name=>'test/'+name+'.test.mjs')
 const source=[...core,...skill,...tests,'test/browser.mjs','test/browser-agent.mjs','.gitignore','.gitattributes','AGENTS.md',
   'CONTRIBUTING.md','README.md','README.en.md','docs/compare.png','docs/parts.png','docs/heatmap.png',
+  'tools/package.json','tools/package-lock.json','tools/eslint.config.mjs','tools/tsconfig.json','tools/prettier.json',
   'test/package.json','test/package-lock.json','tools/coverage.mjs',
   '.github/ISSUE_TEMPLATE/bug_report.md','.github/workflows/checks.yml','tools/bundle.mjs']
 fs.mkdirSync('dist',{recursive:true})

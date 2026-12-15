@@ -16,7 +16,8 @@
     "test:coverage": "node tools/coverage.mjs",
     "check:browser": "node test/browser.mjs",
     "bundle": "node tools/bundle.mjs",
-    "example": "node examples/pocket/generate.mjs"
+    "example": "node examples/pocket/generate.mjs",
+    "check": "npm --prefix tools run check"
   },
   "files": [
     "bin/",
@@ -39,7 +40,12 @@
     "docs/heatmap.png",
     "docs/mcp.md",
     "docs/parts.png",
-    "README.en.md"
+    "README.en.md",
+    "tools/package.json",
+    "tools/package-lock.json",
+    "tools/eslint.config.mjs",
+    "tools/tsconfig.json",
+    "tools/prettier.json"
   ],
   "dependencies": {
     "three": "0.181.1"
