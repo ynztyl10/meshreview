@@ -128,6 +128,7 @@ export function connectAgent(boot, model, { notify, error, comparison }) {
         if (current !== review || signal.aborted || offline) throw failure('STATE_CHANGED')
         const next = await (await request('/agent/issues', zip, cursor)).json()
         await update(next)
+        if (signal.aborted) return
         notify(clear ? '已撤回当前批次' : '已发送至本次 MCP 会话')
       } catch (e) { if (!signal.aborted) error(e) }
       finally { pending = false; display() }

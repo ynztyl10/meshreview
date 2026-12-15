@@ -34,7 +34,7 @@ export function createServer({file,parts,agent}={}) {
       throw error
     }
   }
-  for(const name of ['index.html','app.mjs','style.css','storage.mjs','icons.mjs','heat.mjs','agent.mjs',
+  for(const name of ['index.html','app.mjs','documents.mjs','workbench.mjs','style.css','storage.mjs','icons.mjs','heat.mjs','agent.mjs',
     'dialog.mjs','compare.mjs','transport.mjs','language.mjs']){
     set(name==='index.html'?'/':'/'+name,path.join(root,'web',name))
   }

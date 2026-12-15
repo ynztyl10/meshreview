@@ -4,10 +4,11 @@ import { $, el, button, p, row, close, dialog, fileInput, field } from './dialog
 import { openComparison } from './compare.mjs'
 import { loadWorkbench } from './transport.mjs'
 import { icon } from './icons.mjs'
+import { createWorkbench } from './workbench.mjs'
 import * as db from './storage.mjs'
 import { createViewer } from '/src/viewer.mjs'
-import { inspectModel, parseManifest } from '/src/model.mjs'
-import { createIssue, buildReview, validateReview, toMarkdown } from '/src/review.mjs'
+import { parseManifest } from '/src/model.mjs'
+import { buildReview, toMarkdown } from '/src/review.mjs'
 import { exportZip, importZip } from '/src/archive.mjs'
 import { connectAgent } from './agent.mjs'
 
@@ -25,15 +26,18 @@ function error(e){
   else notify(describe(e))
 }
 
-let viewer,model,manifest,baseBytes,sampleBytes,review,images,revision,agent,loading=false,persist=true
-const temporaryReviews=new Map()
-let selected=null,active=null,draft=null,marking=false,expanded=null,saving=false
+let viewer,marking=false,expanded=null
 let rows=[],pins=[],urls=[],refURL=null
-const display=id=>model.parts.find(a=>a.id===id)?.label||id
-const issues=()=>review?.issues||[]
+const work=createWorkbench({
+  storage:db, lock, render,
+  load:(bytes,parts)=>viewer.load(bytes,parts),
+  connect:(connection,model)=>connectAgent(connection,model,{notify,error,comparison})
+})
+const display=id=>work.current.model.parts.find(a=>a.id===id)?.label||id
+const issues=()=>work.current?.review.issues||[]
 const selectedPart=i=>i.hit?.id||i.selectedId
-const cantLeave=()=>draft||loading||saving
 function tab(notes){
+  const {draft}=work
   $('parts-panel').hidden=notes||!!draft
   $('notes-panel').hidden=!notes||!!draft
   $('editor').hidden=!draft
@@ -41,11 +45,18 @@ function tab(notes){
   pressed($('parts-tab'),!notes)
 }
 function lock(){
+  const model=work.current?.model
   for(const id of ['parts-tab','notes-tab','open','compare','export','spread','pin','inspect','reset']){
-    $(id).disabled=!!cantLeave()||(!model&&id!=='open')
+    $(id).disabled=work.blocked||(!model&&id!=='open')
   }
   $('spread').disabled||=!model?.explicit
-  $('side').inert=loading||saving
+  $('side').inert=work.busy
+  $('help').disabled=work.busy
+  $('save').disabled=$('attach').disabled=work.busy||!!work.draft?.pending
+  $('busy').hidden=!work.loading&&!!model
+  if(work.loading)$('busy').textContent='正在读取模型…'
+  else if(model)sync()
+  else $('busy').textContent='请选择其他静态 GLB'
 }
 function mode(mark){
   marking=mark
@@ -53,23 +64,22 @@ function mode(mark){
   pressed($('inspect'),!mark)
   $('viewport').classList.toggle('marking',mark)
   $('pins').style.visibility=mark?'hidden':''
-  $('hint').textContent=draft?'调整角度后保存当前画面':mark?'点击模型表面定位问题':expanded?'点选零件查看编号 · 再次收起回到原位':model?.explicit?'拖动旋转 · 滚轮缩放 · 点选零件拆回':'网格节点检视 · 载入零件清单可逐件拆装'
+  $('hint').textContent=work.draft?'调整角度后保存当前画面':mark?'点击模型表面定位问题':expanded?'点选零件查看编号 · 再次收起回到原位':work.current?.model.explicit?'拖动旋转 · 滚轮缩放 · 点选零件拆回':'网格节点检视 · 载入零件清单可逐件拆装'
 }
-function select(id){
-  selected=id
+function showSelection(){
+  const id=work.selected
   viewer.select(id)
   $('whole').hidden=!id
-  $('part-tip').textContent=id?display(id):model.explicit?'点选零件拆出，再点一次装回':'点选网格节点查看或批注'
+  $('part-tip').textContent=id?display(id):work.current.model.explicit?'点选零件拆出，再点一次装回':'点选网格节点查看或批注'
   sync()
 }
 function choose(id,scroll=false){
-  if(cantLeave())return
+  if(!work.select(id))return
   mode(false)
-  active=null
   tab(false)
-  select(id)
+  showSelection()
   if(id){
-    if(model.explicit&&!expanded)viewer.toggle(id)
+    if(work.current.model.explicit&&!expanded)viewer.toggle(id)
     if(scroll){
       const part=rows.find(a=>a.id===id).item
       if(part.hidden){$('filter').value='';filter()}
@@ -78,7 +88,7 @@ function choose(id,scroll=false){
   }
 }
 function pick(hit){
-  if(!model||cantLeave())return
+  if(!work.current||work.blocked)return
   if(marking){
     if(hit)edit(hit)
     else notify('请点在模型表面')
@@ -92,7 +102,8 @@ function place(element,point){
   if(point.maxWidth)element.style.maxWidth=point.maxWidth+'px'
 }
 function sync(){
-  if(!viewer||!model||loading)return
+  if(!viewer||!work.current||work.loading)return
+  const {selected,active,current:{model}}=work
   const state=viewer.snapshot()
   if(expanded!==state.layout){
     expanded=state.layout
@@ -122,11 +133,13 @@ function sync(){
   for(const card of all('.issue'))card.classList.toggle('current',card.dataset.id===active)
 }
 function filter(){
+  const {model}=work.current
   const q=$('filter').value.toLowerCase().trim()
   for(const {item} of rows)item.hidden=!item.title.toLowerCase().includes(q)
   $('count').textContent=(q?rows.filter(r=>!r.item.hidden).length+' / ':'')+rows.length+(model.explicit?' 件':' 个节点')
 }
 function renderParts(){
+  const {model}=work.current
   $('part-count').textContent=model.parts.length
   $('filter').value=''
   $('list').replaceChildren()
@@ -147,6 +160,7 @@ function renderParts(){
   filter()
 }
 function renderPins(){
+  const {draft}=work
   $('pins').replaceChildren()
   pins=[]
   const addPin=(hit,id,title,action,isDraft)=>{
@@ -164,15 +178,15 @@ function renderPins(){
   sync()
 }
 function replay(i){
-  if(cantLeave())return
+  if(!work.select(selectedPart(i),i.id))return
   mode(false)
-  active=i.id
   tab(true)
   viewer.restore(i.view)
-  select(selectedPart(i))
+  showSelection()
   $('notes').querySelector('.current')?.scrollIntoView({block:'nearest'})
 }
 function renderNotes(){
+  const {images}=work.current
   for(const url of urls)URL.revokeObjectURL(url)
   urls=[]
   $('note-count').textContent=issues().length
@@ -197,7 +211,6 @@ function renderNotes(){
       button('复制给 Agent',()=>copyIssue(i)),button('删除',()=>removeIssue(i),'danger')))
     $('notes').append(card)
   })
-  agent?.sync(review,images,persist?revision:undefined)
   renderPins()
 }
 function showReference(blob){
@@ -207,26 +220,22 @@ function showReference(blob){
   else $('ref-image').removeAttribute('src')
   $('ref-image').hidden=$('remove-ref').hidden=!blob
   $('attach').replaceChildren(icon('image'),blob?'更换参考图':'添加参考图')
-  if(draft)draft.ref=blob
 }
 const checked=()=>all('#allow-list input:checked').map(n=>n.value)
 function edit(hit,previous){
-  if(cantLeave())return
-  const id=hit?.id||selected
-  if(!id)return
-  active=previous?.id??null
+  if(!work.edit(hit,previous))return
+  const {id,ref}=work.draft
+  const {model}=work.current
   $('toast').hidden=true
-  draft={hit,previous,id}
-  select(id)
+  showSelection()
   tab(true)
-  lock()
   mode(false)
   $('edit-title').textContent=previous?'编辑批注':'新批注'
   $('target').replaceChildren((hit?'命中 ':'选中 ')+display(id),el('small','mono',id+(hit?' · '+hit.assembled.map(x=>x.toFixed(4)).join('  '):' · 整件')))
   if(!model.explicit)$('target').append(el('small','','无清单，仅记录节点位置。绑定零件清单后可指定修改范围。'))
   for(const node of all('.allow-head, .editor-body .muted, #allow-list'))node.hidden=!model.explicit
   $('note').value=previous?.note??''
-  showReference(images.get(previous?.reference))
+  showReference(ref)
   const count=()=>$('allow-count').textContent=checked().length+' / '+model.parts.length
   $('allow-list').replaceChildren()
   const ordered=[...model.parts].sort((a,b)=>Number(b.id===id)-Number(a.id===id))
@@ -246,12 +255,9 @@ function edit(hit,previous){
   $('note').focus({preventScroll:true})
 }
 function endEdit(){
-  draft=null
   showReference(null)
   tab(true)
-  lock()
   mode(false)
-  renderPins()
 }
 function picture(source,hit){
   const canvas=el('canvas')
@@ -274,55 +280,25 @@ function picture(source,hit){
   }
   return new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(failure('SCREENSHOT_FAILED')),'image/png'))
 }
-async function persistReview(next,map){
-  if(persist)revision=await db.write(model,{review:next,images:map},revision)
-  else if(next.issues.length)temporaryReviews.set(db.keyOf(model),{review:next,images:map})
-  else temporaryReviews.delete(db.keyOf(model))
-  review=next
-  images=map
-  renderNotes()
-}
-async function savingAction(fn){
-  if(saving)return
-  saving=true
-  lock()
-  try{await fn()}catch(e){error(e)}
-  finally{saving=false;lock()}
-}
-$('editor').onsubmit=e=>{
+$('editor').onsubmit=async e=>{
   e.preventDefault()
-  if(!draft)return
-  savingAction(async()=>{
-    const {previous,hit,id,ref}=draft
-    if(!previous&&issues().length>=200)throw failure('NOTE_LIMIT')
-    const i=createIssue({previous,note:$('note').value,hit,selectedId:id,view:viewer.snapshot(),allowedIds:checked(),hasReference:!!ref})
-    const map=new Map(images)
-    map.set(i.image,await picture(viewer.capture(),hit))
-    if(ref)map.set(i.reference,ref)
-    else if(previous?.reference)map.delete(previous.reference)
-    const next=previous?issues().map(a=>a.id===i.id?i:a):[...issues(),i]
-    await persistReview(buildReview(model,next),map)
-    active=i.id
+  try{
+    const fields={note:$('note').value,view:viewer.snapshot(),allowedIds:checked()}
+    if(!await work.save(fields,hit=>picture(viewer.capture(),hit)))return
     endEdit()
     $('notes').querySelector('.current')?.scrollIntoView({block:'nearest'})
-    notify(persist?'批注已保存':'仅保存在当前页面，请导出交接包')
-  })
+    notify(work.current.revision!==undefined?'批注已保存':'仅保存在当前页面，请导出交接包')
+  }catch(e){error(e)}
 }
 function removeIssue(i){
   dialog('删除这条批注？',p(i.note),p('对应的截图和参考图也会移除。'),
-    row(button('取消',close),button('确认删除',()=>{
+    row(button('取消',close),button('确认删除',async()=>{
       close()
-      savingAction(async()=>{
-        const map=new Map(images)
-        map.delete(i.image)
-        map.delete(i.reference)
-        await persistReview(buildReview(model,issues().filter(a=>a.id!==i.id)),map)
-        if(active===i.id)active=null
-      })
+      try{await work.remove(i)}catch(e){error(e)}
     },'danger')))
 }
 async function copyIssue(i){
-  const text=toMarkdown(buildReview(model,[i]))
+  const text=toMarkdown(buildReview(work.current.model,[i]))
   try{await navigator.clipboard.writeText(text);notify('已复制修改单，图片请用交接包传递')}
   catch{
     const area=el('textarea')
@@ -346,14 +322,16 @@ function exportReview(){
       row(button('开始标记',()=>{close();mode(true)},'primary')))
     return
   }
+  const {model,review,images}=work.current
   const list=issues().map((i,n)=>p('#'+(n+1)+'　定位 '+selectedPart(i)+'　'+(i.allowedIds.length?'允许修改 '+i.allowedIds.join('、'):'只读')))
   const zip=button('下载 ZIP',async()=>{
     zip.disabled=true
     try{
       const blob=await exportZip(review,images)
+      if(!zip.isConnected||!$('modal').open)return
       download('meshreview-'+model.modelSha256.slice(0,8)+'.zip',blob)
       close()
-    }catch(e){error(e)}
+    }catch(e){if(zip.isConnected&&$('modal').open)error(e)}
     finally{zip.disabled=false}
   },'primary')
   dialog('导出交接 · '+list.length+' 条批注',p('ZIP 包含修改单、截图和参考图，不含模型。请核对每条授权，手动交给协作者或 Agent。'),
@@ -361,23 +339,24 @@ function exportReview(){
       button('仅 JSON',()=>download('review.json',new Blob([JSON.stringify(review,null,2)]))),zip))
 }
 async function importReview(file){
-  if(!file||cantLeave())return
-  const base=review
-  const data=await importZip(file,model)
-  if(review!==base||cantLeave())return
-  const replace=()=>savingAction(async()=>{
+  const pending=await work.prepareImport(model=>importZip(file,model))
+  if(!pending||$('modal').open)return
+  const {base,data}=pending
+  const replace=async()=>{
     close()
-    await persistReview(data.review,data.images)
-    active=null
-    tab(true)
-    notify('已导入 '+issues().length+' 条批注')
-  })
+    try{
+      if(!await work.replace(base,data))return
+      tab(true)
+      notify('已导入 '+issues().length+' 条批注')
+    }catch(e){error(e)}
+  }
   if(!issues().length)return replace()
   dialog('替换当前批注？',p('导入的 '+data.review.issues.length+' 条将替换本机已有的 '+issues().length+' 条。请先导出需要保留的记录。'),
     row(button('取消',close),button('确认替换',replace,'primary')))
 }
 function comparison(proposal) {
-  return openComparison({viewer,model,manifest,baseBytes,sampleBytes,active,issues,display},proposal)
+  const {model,manifest,baseBytes,sampleBytes}=work.current
+  return openComparison({viewer,model,manifest,baseBytes,sampleBytes,active:work.active,issues,display},proposal)
 }
 function openModel(){
   const file=fileInput('.glb','glb-file'),parts=fileInput('.json','parts-file')
@@ -385,64 +364,43 @@ function openModel(){
     const source=file.files[0],listing=parts.files[0]
     if(!source){file.click();return}
     close()
-    try{await mount(source.name,await source.arrayBuffer(),listing?parseManifest(await listing.text()):null,false)}
+    try{
+      await work.open(async()=>({
+        options:{name:source.name}, bytes:await source.arrayBuffer(),
+        manifest:listing?parseManifest(await listing.text()):null
+      }))
+    }
     catch(e){dialog('模型未打开',p(describe(e),'alert'),row(button('重新选择',openModel)))}
   },'primary')
   dialog('打开本地模型',p('选择自包含的静态 GLB。未提供清单时，每个带网格的节点视为一件。文件仅在当前浏览器中读取，刷新后可重新选择。'),
     ...field('模型 GLB',file),...field('零件清单 JSON（可选）',parts),row(button('载入启动模型',()=>{close();boot()}),load))
 }
 
-async function mount(name,bytes,mapping,sample,connection){
-  if(cantLeave())return
-  loading=true
-  lock()
-  $('busy').hidden=false
-  $('busy').textContent='正在读取模型…'
-  try{
-    const next={...await inspectModel(bytes,mapping),name}
-    let saved=temporaryReviews.get(db.keyOf(next)),local=!saved
-    if(!saved)try{saved=await db.read(next)}catch{local=false}
-    const data=saved?validateReview(saved.review,next):buildReview(next,[])
-    await viewer.load(bytes,next.parts)
-    agent?.dispose()
-    agent=connectAgent(connection,next,{notify,error,comparison})
-    model=next
-    baseBytes=bytes
-    sampleBytes=sample?bytes:null
-    manifest=mapping
-    review=data
-    persist=local
-    images=saved?.images??new Map()
-    revision=saved?.revision??null
-    $('storage').textContent=!persist?'仅保存在当前页面，请及时导出':temporaryReviews.size?'其他模型有临时批注，关闭前请先导出':'批注保存在此浏览器'
+function render({model,manifest:mapping,sampleBytes,revision},opened){
+  if(opened){
+    const {name}=model
+    const persist=revision!==undefined
+    $('storage').textContent=!persist?'仅保存在当前页面，请及时导出':work.hasTemporary?'其他模型有临时批注，关闭前请先导出':'批注保存在此浏览器'
     if(!persist)notify('无法使用本地存储，请及时导出批注')
     $('filename').textContent=name
     $('filename').title=name
-    $('badge').hidden=!sample
+    $('badge').hidden=!sampleBytes
     $('parts-tab').firstChild.nodeValue=mapping?'零件 ':'节点 '
     $('whole').replaceChildren(icon('plus'),mapping?'批注此件':'批注节点')
     $('spread').title=mapping?'展开全部零件':'添加零件清单后启用'
     $('info').textContent=(mapping?'零件清单':'网格节点')+' · '+model.parts.length+(mapping?' 件 · ':' 个节点 · ')+model.modelSha256.slice(0,8)
     $('info').title=model.modelSha256
-    selected=active=expanded=null
+    expanded=null
     tab(false)
     mode(false)
     renderParts()
-    renderNotes()
-    select(null)
-  }finally{
-    loading=false
-    $('busy').hidden=!!model
-    if(!model)$('busy').textContent='请选择其他静态 GLB'
-    lock()
-    sync()
+    showSelection()
   }
+  renderNotes()
 }
 async function boot(){
-  try{
-    const {options, bytes, manifest} = await loadWorkbench()
-    await mount(options.name,bytes,manifest,options.sample,options.agent)
-  }catch(e){error(e);if(!model)$('busy').textContent=describe(e)}
+  try{await work.open(loadWorkbench)}
+  catch(e){error(e);if(!work.current)$('busy').textContent=describe(e)}
 }
 function onFile(id,action){
   $(id).onchange=async event=>{
@@ -453,17 +411,12 @@ function onFile(id,action){
 }
 onFile('reference',async file=>{
   if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>32*1024**2)throw failure('REFERENCE_FORMAT')
-  const target=draft
-  $('save').disabled=$('attach').disabled=true
-  let bitmap
-  try{
-    bitmap=await createImageBitmap(file)
-    const blob=await picture(bitmap)
-    if(target&&draft===target)showReference(blob)
-  }finally{
-    bitmap?.close()
-    $('save').disabled=$('attach').disabled=false
-  }
+  const attached=await work.attach(async()=>{
+    const bitmap=await createImageBitmap(file)
+    try{return await picture(bitmap)}
+    finally{bitmap.close()}
+  })
+  if(attached)showReference(work.draft.ref)
 })
 onFile('archive',importReview)
 $('open').onclick=openModel
@@ -477,11 +430,11 @@ $('pin').onclick=()=>{mode(!marking);if(marking)notify('点击模型表面添加
 $('add').onclick=()=>{mode(true);notify('点击模型表面添加批注')}
 $('whole').onclick=()=>edit(null)
 $('attach').onclick=()=>$('reference').click()
-$('remove-ref').onclick=()=>showReference(null)
-$('cancel').onclick=endEdit
+$('remove-ref').onclick=()=>{if(work.removeReference())showReference(null)}
+$('cancel').onclick=()=>{if(work.cancel()){endEdit();renderPins()}}
 $('filter').oninput=filter
 $('spread').onclick=()=>viewer.layout(!expanded)
-$('reset').onclick=()=>{active=null;viewer.reset();select(null);mode(false)}
+$('reset').onclick=()=>{if(work.select(null)){viewer.reset();showSelection();mode(false)}}
 $('fit').onclick=()=>viewer?.fit()
 $('putback').onclick=()=>{for(const id of viewer.snapshot().detached)viewer.toggle(id)}
 for(const b of all('[data-view]'))b.onclick=()=>viewer?.setView(b.dataset.view)
@@ -494,14 +447,14 @@ $('help').onclick=()=>dialog('使用 MeshReview',
   p('批注按模型和零件清单内容保存在此浏览器。清除网站数据或换电脑前请导出备份。'),
   row(button('知道了',close,'primary')))
 document.addEventListener('keydown',event=>{
-  if(event.ctrlKey||event.metaKey||event.altKey||event.repeat||!model||cantLeave()||$('modal').open||
+  if(event.ctrlKey||event.metaKey||event.altKey||event.repeat||!work.current||work.blocked||$('modal').open||
       ['INPUT','TEXTAREA','SELECT'].includes(event.target.tagName))return
   if(event.key==='Escape')mode(false)
   if(event.key.toLowerCase()==='f')viewer.fit()
   if(event.key.toLowerCase()==='p')$('pin').click()
 })
 window.addEventListener('beforeunload',event=>{
-  if(draft||saving||temporaryReviews.size){event.preventDefault();event.returnValue=true}
+  if(work.warnOnLeave){event.preventDefault();event.returnValue=true}
 })
 lock()
 try{

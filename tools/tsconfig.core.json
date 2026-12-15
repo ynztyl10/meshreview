@@ -10,6 +10,8 @@
     "../bin/handoff.mjs",
     "../bin/bridge.mjs",
     "../bin/mcp.mjs",
+    "../web/documents.mjs",
+    "../web/workbench.mjs",
     "../web/transport.mjs"
   ]
 }

@@ -7,7 +7,8 @@ import { join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
-const required = ['src/diff.mjs', 'src/heatmap.mjs', 'bin/bridge.mjs', 'bin/mcp.mjs']
+const required = ['src/diff.mjs', 'src/heatmap.mjs', 'bin/bridge.mjs', 'bin/mcp.mjs',
+  'web/documents.mjs', 'web/workbench.mjs']
 const tmp = mkdtempSync(join(tmpdir(), 'meshreview-coverage-'))
 try {
   const report = join(tmp, 'coverage.lcov')
@@ -15,6 +16,7 @@ try {
   const run = spawnSync(process.execPath, [
     '--test', '--experimental-test-coverage',
     '--test-coverage-include=bin/**', '--test-coverage-include=src/**',
+    '--test-coverage-include=web/**',
     '--test-reporter=spec', '--test-reporter-destination=stdout',
     '--test-reporter=lcov', '--test-reporter-destination=' + report,
     ...files.map(f => join('test', f))
