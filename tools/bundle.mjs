@@ -24,7 +24,7 @@ const skill=['SKILL.md','agents/openai.yaml'].map(name=>'skills/meshreview/'+nam
 const tests=['agent','errors','history','archive','bridge','demo','diff','handoff','heatmap','layout','mcp','model','review','server','visibility','workbench','locale']
   .map(name=>'test/'+name+'.test.mjs')
 const source=[...core,...skill,...tests,
-  'test/fixtures/v0.1.0-alpha.3.zip.b64','test/fixtures/v0.2.0-alpha.1.zip.b64',
+  'test/fixtures/v0.1.0-alpha.3.zip.b64','test/fixtures/v0.2.0-alpha.1.zip.b64','test/fixtures/report-v1-en.zip.b64',
   'test/browser.mjs','test/browser-language.mjs','test/browser-state.mjs','test/browser-agent.mjs','test/browser-preview.mjs','.gitignore','.gitattributes','AGENTS.md',
   'CONTRIBUTING.md','README.md','README.en.md','docs/compare.png','docs/parts.png','docs/heatmap.png',
   'tools/package.json','tools/package-lock.json','tools/eslint.config.mjs','tools/lint.test.mjs','tools/tsconfig.json','tools/tsconfig.core.json','tools/prettier.json',

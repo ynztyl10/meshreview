@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { createReviewSession } from '../bin/bridge.mjs'
 import { readBase } from '../bin/handoff.mjs'
-import { exportZip } from '../src/archive.mjs'
+import { contentDigest, exportZip } from '../src/archive.mjs'
 import { recolorPocket } from '../src/demo.mjs'
 import { hash } from '../src/diff.mjs'
 import { buildReview, createIssue } from '../src/review.mjs'
@@ -143,6 +143,32 @@ test('opening a model without a manifest stays read-only even with a revision ro
   await assert.rejects(call('publish_revision',{id,submission,file:'blue.glb'}), { code: 'ISSUE_READ_ONLY' })
   await assert.rejects(createReviewSession({root:file}), { code: 'INVALID_ROOT' })
   await assert.rejects(createReviewSession({file:join(root,'missing.glb')}), {code:'ENOENT'})
+})
+
+test('browser matches bilingual submissions by review content, keeping wire hashes and MCP results intact', async t => {
+  const {send, get, call} = await fixture(t)
+  const review = buildReview(model, [lens])
+  const images = new Map([[lens.image, new Blob([png])], [lens.reference, new Blob([png])]])
+  const zh = await send(await exportZip(review, images))
+  const en = await send(await exportZip(review, images, 'en'))
+  assert.notEqual(zh.submission, en.submission)
+  assert.notEqual(zh.zipSha256, en.zipSha256)
+  assert.equal(zh.contentSha256, en.contentSha256)
+  assert.equal(en.contentSha256, await contentDigest(review, images))
+  assert.equal((await (await get('/agent/state')).json()).contentSha256, en.contentSha256)
+  const {data} = await call('list_issues')
+  assert.equal(data.zipSha256, en.zipSha256)
+  assert.ok(!Object.hasOwn(data, 'contentSha256'))
+  for (const change of [{allowedIds:[]}, {note:'changed'}, {selectedId:'Body@1'}, {view:{...view, zoom:2}}]) {
+    const changed = await send(await exportZip(buildReview(model, [{...lens, ...change}]), images))
+    assert.notEqual(changed.contentSha256, en.contentSha256)
+  }
+  for (const path of images.keys()) {
+    const changed = new Map(images).set(path, new Blob(['different bytes']))
+    assert.notEqual(await contentDigest(review, changed), en.contentSha256)
+    changed.delete(path)
+    await assert.rejects(contentDigest(review, changed), {code:'ATTACHMENT_SIZE'})
+  }
 })
 
 test('only verified ZIP replaces the batch, state excludes notes and images, replies are scoped', async t => {

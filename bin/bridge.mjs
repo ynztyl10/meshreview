@@ -5,7 +5,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { constants, open, readFile, realpath, stat } from 'node:fs/promises'
 import path from 'node:path'
-import { importZip } from '../src/archive.mjs'
+import { contentDigest, importZip } from '../src/archive.mjs'
 import { inspectRevision } from '../src/revision.mjs'
 import { inspectModel, parseManifest } from '../src/model.mjs'
 import { createServer, demo } from '../src/server.mjs'
@@ -27,7 +27,8 @@ async function receiveZip(req, model) {
     chunks.push(chunk)
   }
   const content = await importZip(new Blob(chunks), model)
-  return { ...content, submission:randomUUID(), zipSha256:hash.digest('hex') }
+  const contentSha256 = await contentDigest(content.review, content.images)
+  return { ...content, submission:randomUUID(), zipSha256:hash.digest('hex'), contentSha256 }
 }
 
 async function readRevision(root, file, capacity, signal) {
@@ -83,6 +84,8 @@ export async function createReviewSession({file, parts, port = 0, root} = {}) {
     ...checkpoint(), zipSha256:batch?.zipSha256 ?? null, ids:issues().map(i => i.id),
     replies, revisions:[...revisions.values()].map(item => item.revision)
   })
+  // Keep the MCP list_issues result and the raw archive checksum unchanged.
+  const browserState = () => ({ ...state(), contentSha256:batch?.contentSha256 ?? null })
   function notify() {
     cursor++
     for (const wake of waiters) wake()
@@ -119,7 +122,7 @@ export async function createReviewSession({file, parts, port = 0, root} = {}) {
         replies.length = 0
         revisions.clear()
         notify()
-        return json(200, state())
+        return json(200, browserState())
       } catch (error) {
         req.resume()
         if (!res.destroyed) return json(400, diagnostic(error))
@@ -127,7 +130,7 @@ export async function createReviewSession({file, parts, port = 0, root} = {}) {
       return
     }
     if (req.method !== 'GET') return reject(405, 'METHOD_NOT_ALLOWED')
-    if (req.url === '/agent/state') return json(200, state())
+    if (req.url === '/agent/state') return json(200, browserState())
     for (const {revision, bytes} of revisions.values()) {
       if (req.url !== revision.url && req.url !== '/agent/revision/' + revision.id + '.glb') continue
       res.writeHead(200, {'Content-Type':'model/gltf-binary', 'Content-Length':bytes.length})

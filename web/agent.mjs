@@ -1,5 +1,5 @@
 import { failure } from '/src/errors.mjs'
-import { exportZip } from '/src/archive.mjs'
+import { contentDigest, exportZip } from '/src/archive.mjs'
 import { hash } from '/src/diff.mjs'
 import { buildReview } from '/src/review.mjs'
 import { dialog, p, button, row, close } from './dialog.mjs'
@@ -55,7 +55,7 @@ export function connectAgent(boot, model, { notify, error, comparison }) {
     if (signal.aborted) return
     checkOpen?.()
     const active = !!state?.ids.length
-    const matches = active && digest === state.zipSha256
+    const matches = active && !!digest && digest === (state.contentSha256 ?? state.zipSha256)
     send.disabled = !state || pending || offline || (!review.issues.length && !active)
     send.textContent = pending ? t('sending') : active ? t('manage') : t('send')
     status.textContent = offline ? describe(failure('AGENT_DISCONNECTED')) : !active ? t('notSent') :
@@ -87,14 +87,19 @@ export function connectAgent(boot, model, { notify, error, comparison }) {
     await refresh()
   }
   async function refresh() {
-    const current = review
+    const current = review, files = images
     if (state.ids.length && digest === undefined) {
       try {
-        const zip = await exportZip(current, images)
-        const value = await hash(await zip.arrayBuffer())
-        if (review !== current || signal.aborted) return
+        // Older bridges expose only the checksum of the original Chinese ZIP.
+        let value
+        if (state.contentSha256) value = await contentDigest(current, files)
+        else {
+          const zip = await exportZip(current, files)
+          value = await hash(await zip.arrayBuffer())
+        }
+        if (review !== current || files !== images || signal.aborted) return
         digest = value
-      } catch { if (review === current) digest = null }
+      } catch { if (review === current && files === images) digest = null }
     }
     display()
   }
@@ -147,7 +152,7 @@ export function connectAgent(boot, model, { notify, error, comparison }) {
   return {
     refreshLabels: display,
     sync(next, files, revision) {
-      if (review !== next) digest = undefined
+      if (review !== next || images !== files) digest = undefined
       const first = !review
       review = next
       images = files

@@ -1,6 +1,28 @@
 import { languageOf, message } from './locale.mjs'
 
-// The Chinese report is part of the v1 archive contract. Keep it byte-for-byte stable.
+/** @typedef {ReturnType<typeof import('./review.mjs').validateReview>} Review */
+/** @typedef {import('./locale.mjs').Language} Language */
+
+// Version the rendered bytes separately from both the UI and review.json.
+// Older ZIPs have no version marker, so only an exact registered rendering
+// of the validated review is accepted. Preserve v1 for legacy downloads.
+const formats = { v1: renderV1 }
+const writers = { zh: formats.v1, en: formats.v1 }
+
+/** @param {Review} review @param {string} language */
+export function report(review, language) {
+  const locale = languageOf(language)
+  return writers[locale](review, locale)
+}
+
+/** @param {Review} review @param {string} text */
+export function matchesReport(review, text) {
+  return Object.values(formats).some(
+    (render) => text === render(review, 'zh') || text === render(review, 'en')
+  )
+}
+
+// Immutable report v1. Add a new renderer for future wording or layout changes.
 /** @satisfies {Record<string, import('./locale.mjs').Message>} */
 export const messages = {
   title: {
@@ -80,9 +102,8 @@ const quote = (s) =>
     .replace(/[\u2028-\u202e\u2066-\u2069]/g, (c) => '\\u' + c.charCodeAt(0).toString(16)) +
   '`'
 
-/** @param {ReturnType<typeof import('./review.mjs').validateReview>} review @param {string} language */
-export function report({ model, issues }, language) {
-  const locale = languageOf(language)
+/** @param {Review} review @param {Language} locale */
+function renderV1({ model, issues }, locale) {
   /** @param {keyof typeof messages} key @param {Record<string,string|number>} [values] */
   const t = (key, values) => message(messages[key], locale, values)
   const lines = [

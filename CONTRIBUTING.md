@@ -14,7 +14,8 @@
 ## 中英文文案
 
 - `src/locale.mjs` 处理语言选择、具名占位符和英文单复数。工作台与命令行分别在 `web/messages.mjs`、`bin/messages.mjs` 成对维护文案。静态元素使用 `data-i18n`，动态内容用 `t` 和文本节点。用户输入、文件名、零件 ID 和协议字段不能用作翻译键。
-- `src/report.mjs` 的两种报告均参与 ZIP 严格校验。已发布的模板必须保留，修改模板时应保留对旧格式的精确识别。实时交接始终使用原始中文模板，避免改变内容摘要。
+- `src/report.mjs` 中的中英文 v1 模板属于文件格式。调整措辞或布局时应新增渲染器，登记到 `formats`，再选择对应的 `writers`。保留旧模板与 `test/fixtures/` 中的原始 ZIP 样本。导入时只接受与已验证批注完全匹配的报告。
+- `zipSha256` 标识原始 ZIP，`contentSha256` 仅用于工作台和本机服务核对批注及附件。修改报告语言不会影响回复可见性。每次发送仍产生新的 `submission`，旧批次的回复和修订不能复用。
 - 运行 `node --test test/locale.test.mjs test/errors.test.mjs test/archive.test.mjs test/history.test.mjs` 检查词条、诊断、协议和交接兼容性。浏览器回归还覆盖切换语言、草稿、参考图、授权、发送状态和两种导出方式。
 
 ## 开发工具

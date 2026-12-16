@@ -158,6 +158,8 @@ test('English reports round-trip with unchanged review data and require an exact
   const legacy = unzipSync(new Uint8Array(await (await exportZip(review, images)).arrayBuffer()))
   assert.deepEqual(contents['review.json'], legacy['review.json'])
   assert.deepEqual((await importZip(archive, model)).review, review)
+  const renamed = await importZip(archive, {...model, name:'renamed.glb'})
+  assert.equal(renamed.review.model.name, 'renamed.glb')
   const forged = { ...contents, 'README.md': Buffer.from(md.replace('No changes', 'All changes')) }
   await assert.rejects(importZip(pack(forged), model), {code:'ZIP_README'})
 })

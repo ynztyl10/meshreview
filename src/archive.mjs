@@ -2,8 +2,9 @@
 // ranges directly, without inflating or allocating from claimed entry sizes.
 import { failure } from './errors.mjs'
 import { zipSync } from 'three/addons/libs/fflate.module.js'
-import { hash } from './diff.mjs'
+import { canonical, hash } from './diff.mjs'
 import { validateReview, toMarkdown } from './review.mjs'
+import { matchesReport } from './report.mjs'
 
 const MiB = 1024 ** 2, maxZip = 128 * MiB, maxIssues = 200
 const encoder = new TextEncoder()
@@ -106,6 +107,20 @@ function attachments(review) {
   return review.issues.flatMap(i => i.reference ? [i.image, i.reference] : [i.image])
 }
 
+// A submission's identity includes the normalized review and every referenced
+// attachment. Presentation (README, ZIP headers and entry order) is deliberately
+// excluded. The ZIP reader still checks every entry against its manifest.
+export async function contentDigest(review, images) {
+  const clean = validateReview(review, review.model)
+  const sources = attachments(clean).map(path => [path, images.get(path)])
+  const files = {}
+  for (const [path, blob] of sources) {
+    check(blob?.size && blob.size <= entryLimit(path), 'ATTACHMENT_SIZE')
+    files[path] = await hash(await blob.arrayBuffer())
+  }
+  return hash(canonical({ review: clean, files }))
+}
+
 export async function exportZip(review, images, language = 'zh') {
   const clean = validateReview(review, review.model)
   const paths = attachments(clean)
@@ -147,8 +162,8 @@ export async function importZip(file, model) {
   const paths = attachments(review)
   check(files.size === required.length + paths.length && paths.every(name => files.has(name)), 'ZIP_ATTACHMENTS')
   // The same model may have been renamed locally. Its report uses the original name.
-  const report = decoder.decode(files.get('README.md'))
-  check(report === toMarkdown(payload) || report === toMarkdown(payload, 'en'), 'ZIP_README')
+  const source = { ...review, model: { ...review.model, name:payload.model.name } }
+  check(matchesReport(source, decoder.decode(files.get('README.md'))), 'ZIP_README')
   const images = new Map()
   for (const path of paths) images.set(path, await png(files.get(path)))
   return { review, images }
