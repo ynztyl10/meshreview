@@ -98,7 +98,7 @@ function bindParts(g, tree, manifest, modelSha256) {
       const stable = names.get(name)?.length === 1
       let id = stable ? name : 'node:' + i
       if (!stable) while (names.has(id)) id = '_' + id
-      return { id, label: stable ? name : (clean(name) ? name : '节点') + ' · ' + i, nodes: [i], stable }
+      return { id, label: stable ? name : (clean(name) ? name : '节点') + ' · ' + i, nodes: [i], stable, anonymous: !clean(name) }
     })
   }
   if (manifest.modelSha256 !== undefined && manifest.modelSha256 !== modelSha256) invalid('MANIFEST_DIGEST')

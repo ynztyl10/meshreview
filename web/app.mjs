@@ -1,5 +1,5 @@
 import { failure } from '/src/errors.mjs'
-import { describe } from './language.mjs'
+import { describe, t, language, list, initLanguage } from './language.mjs'
 import { $, el, button, p, row, close, dialog, fileInput, field } from './dialog.mjs'
 import { openComparison } from './compare.mjs'
 import { loadWorkbench } from './transport.mjs'
@@ -22,7 +22,7 @@ function notify(message){
   timer=setTimeout(()=>$('toast').hidden=true,3600)
 }
 function error(e){
-  if($('modal').open)dialog('操作未完成',p(describe(e),'alert'),row(button('知道了',close)))
+  if($('modal').open)dialog(t('failed'),p(describe(e),'alert'),row(button(t('ok'),close)))
   else notify(describe(e))
 }
 
@@ -33,7 +33,14 @@ const work=createWorkbench({
   load:(bytes,parts)=>viewer.load(bytes,parts),
   connect:(connection,model)=>connectAgent(connection,model,{notify,error,comparison})
 })
-const display=id=>work.current.model.parts.find(a=>a.id===id)?.label||id
+const sampleLabels=new Map([
+  ['Body@1','body'],['Cap@1','cap'],['Grip@1','grip'],['Shutter@1','shutter'],
+  ['Flash@1','flash'],['Mount@1','mount'],['Ring@1','ring'],['Optic@1','optic'],['Glass@1','glass']
+])
+const partLabels=new Map()
+const display=id=>partLabels.get(id)??id
+const access=ids=>ids.length?t('allowed',{ids:list(ids)}):t('readOnly')
+const total=()=>t(work.current.model.explicit?'partCount':'nodeCount',{count:work.current.model.parts.length})
 const issues=()=>work.current?.review.issues||[]
 const selectedPart=i=>i.hit?.id||i.selectedId
 function tab(notes){
@@ -50,13 +57,14 @@ function lock(){
     $(id).disabled=work.blocked||(!model&&id!=='open')
   }
   $('spread').disabled||=!model?.explicit
+  $('language').disabled=work.busy
   $('side').inert=work.busy
   $('help').disabled=work.busy
   $('save').disabled=$('attach').disabled=work.busy||!!work.draft?.pending
   $('busy').hidden=!work.loading&&!!model
-  if(work.loading)$('busy').textContent='正在读取模型…'
+  if(work.loading)$('busy').textContent=t('loading')
   else if(model)sync()
-  else $('busy').textContent='请选择其他静态 GLB'
+  else $('busy').textContent=t('chooseOther')
 }
 function mode(mark){
   marking=mark
@@ -64,13 +72,13 @@ function mode(mark){
   pressed($('inspect'),!mark)
   $('viewport').classList.toggle('marking',mark)
   $('pins').style.visibility=mark?'hidden':''
-  $('hint').textContent=work.draft?'调整角度后保存当前画面':mark?'点击模型表面定位问题':expanded?'点选零件查看编号 · 再次收起回到原位':work.current?.model.explicit?'拖动旋转 · 滚轮缩放 · 点选零件拆回':'网格节点检视 · 载入零件清单可逐件拆装'
+  $('hint').textContent=t(work.draft?'draftHint':mark?'markHint':expanded?'layoutHint':work.current?.model.explicit?'normalHint':'nodeHint')
 }
 function showSelection(){
   const id=work.selected
   viewer.select(id)
   $('whole').hidden=!id
-  $('part-tip').textContent=id?display(id):work.current.model.explicit?'点选零件拆出，再点一次装回':'点选网格节点查看或批注'
+  $('part-tip').textContent=id?display(id):t(work.current.model.explicit?'partTip':'nodeTip')
   sync()
 }
 function choose(id,scroll=false){
@@ -91,7 +99,7 @@ function pick(hit){
   if(!work.current||work.blocked)return
   if(marking){
     if(hit)edit(hit)
-    else notify('请点在模型表面')
+    else notify(t('pickSurface'))
   }else choose(hit?.id??null,true)
 }
 function place(element,point){
@@ -107,7 +115,7 @@ function sync(){
   const state=viewer.snapshot()
   if(expanded!==state.layout){
     expanded=state.layout
-    $('spread').replaceChildren(icon(expanded?'cube':'grid'),expanded?'收起零件':'全部展开')
+    $('spread').replaceChildren(icon(expanded?'cube':'grid'),expanded?t('collapse'):t('spread'))
     pressed($('spread'),expanded)
     mode(marking)
   }
@@ -115,7 +123,7 @@ function sync(){
   for(const b of all('[data-color]'))pressed(b,b.dataset.color===state.background)
   const out=new Set(state.detached)
   $('putback').hidden=expanded||!out.size
-  $('assembly').textContent=!model.explicit?'节点检视':expanded?'全部展开':out.size?'已拆出 '+out.size+' 件':'完整装配'
+  $('assembly').textContent=!model.explicit?t('nodeMode'):expanded?t('laidOut'):out.size?t('detached',{count:out.size}):t('assembled')
   for(const {id,item,label} of rows){
     const detached=!expanded&&out.has(id)
     if(item.classList.toggle('out',detached)!==(item.dataset.out==='true')){
@@ -133,18 +141,17 @@ function sync(){
   for(const card of all('.issue'))card.classList.toggle('current',card.dataset.id===active)
 }
 function filter(){
-  const {model}=work.current
   const q=$('filter').value.toLowerCase().trim()
   for(const {item} of rows)item.hidden=!item.title.toLowerCase().includes(q)
-  $('count').textContent=(q?rows.filter(r=>!r.item.hidden).length+' / ':'')+rows.length+(model.explicit?' 件':' 个节点')
+  $('count').textContent=(q?rows.filter(r=>!r.item.hidden).length+' / ':'')+total()
 }
 function renderParts(){
   const {model}=work.current
   $('part-count').textContent=model.parts.length
-  $('filter').value=''
   $('list').replaceChildren()
   $('labels').replaceChildren()
-  rows=model.parts.map(({id,label:name},index)=>{
+  rows=model.parts.map(({id},index)=>{
+    const name=display(id)
     const item=button('',()=>choose(id),'part')
     item.dataset.piece=id
     item.title=name===id?id:name+' · '+id
@@ -166,7 +173,7 @@ function renderPins(){
   const addPin=(hit,id,title,action,isDraft)=>{
     if(!hit)return
     const item=button(title,action,'spot'+(isDraft?' unsaved':''))
-    item.setAttribute('aria-label','批注 '+title)
+    item.setAttribute('aria-label',isDraft?t('unsaved'):t('pinLabel',{number:title}))
     item.hidden=true
     $('pins').append(item)
     pins.push({item,hit,id})
@@ -191,24 +198,24 @@ function renderNotes(){
   urls=[]
   $('note-count').textContent=issues().length
   $('notes').replaceChildren()
-  if(!issues().length)$('notes').append(el('div','empty',icon('pin'),'点击「新增标记」，在模型表面指出需要修改的位置。'))
+  if(!issues().length)$('notes').append(el('div','empty',icon('pin'),t('empty')))
   issues().forEach((i,index)=>{
     const card=el('article','issue')
     card.dataset.id=i.id
     const preview=button('',()=>replay(i),'preview')
-    preview.title='还原批注视角'
+    preview.title=t('restore')
     preview.append(el('div','row-title',el('span','code','#'+(index+1)),display(selectedPart(i))),p(i.note),
-      el('span','muted',i.allowedIds.length?'允许修改 '+i.allowedIds.join('、'):'只读 · 全部锁定'))
+      el('span','muted',i.allowedIds.length?access(i.allowedIds):t('locked')))
     for(const key of [i.image,i.reference]){
       if(!key||!images.has(key))continue
       const img=el('img')
-      img.alt=key===i.image?'批注截图':'参考图'
+      img.alt=key===i.image?t('screenshot'):t('reference')
       img.src=URL.createObjectURL(images.get(key))
       urls.push(img.src)
       preview.append(img)
     }
-    card.append(preview,row(button('编辑',()=>{replay(i);edit(i.hit,i)}),
-      button('复制给 Agent',()=>copyIssue(i)),button('删除',()=>removeIssue(i),'danger')))
+    card.append(preview,row(button(t('edit'),()=>{replay(i);edit(i.hit,i)}),
+      button(t('copy'),()=>copyIssue(i)),button(t('delete'),()=>removeIssue(i),'danger')))
     $('notes').append(card)
   })
   renderPins()
@@ -219,23 +226,20 @@ function showReference(blob){
   if(blob)$('ref-image').src=refURL
   else $('ref-image').removeAttribute('src')
   $('ref-image').hidden=$('remove-ref').hidden=!blob
-  $('attach').replaceChildren(icon('image'),blob?'更换参考图':'添加参考图')
+  $('attach').replaceChildren(icon('image'),blob?t('replaceRef'):t('attach'))
 }
 const checked=()=>all('#allow-list input:checked').map(n=>n.value)
 function edit(hit,previous){
   if(!work.edit(hit,previous))return
-  const {id,ref}=work.draft
+  const {id}=work.draft
   const {model}=work.current
   $('toast').hidden=true
   showSelection()
   tab(true)
   mode(false)
-  $('edit-title').textContent=previous?'编辑批注':'新批注'
-  $('target').replaceChildren((hit?'命中 ':'选中 ')+display(id),el('small','mono',id+(hit?' · '+hit.assembled.map(x=>x.toFixed(4)).join('  '):' · 整件')))
-  if(!model.explicit)$('target').append(el('small','','无清单，仅记录节点位置。绑定零件清单后可指定修改范围。'))
+  editorLabels()
   for(const node of all('.allow-head, .editor-body .muted, #allow-list'))node.hidden=!model.explicit
   $('note').value=previous?.note??''
-  showReference(ref)
   const count=()=>$('allow-count').textContent=checked().length+' / '+model.parts.length
   $('allow-list').replaceChildren()
   const ordered=[...model.parts].sort((a,b)=>Number(b.id===id)-Number(a.id===id))
@@ -245,14 +249,23 @@ function edit(hit,previous){
     input.value=part.id
     input.checked=!!previous?.allowedIds.includes(part.id)
     input.onchange=count
-    const label=el('label','',input,part.label)
-    if(part.label!==part.id)label.append(el('span','code',part.id))
+    const label=el('label','',input,el('span','name',display(part.id)))
+    if(display(part.id)!==part.id)label.append(el('span','code',part.id))
     $('allow-list').append(label)
   }
   count()
   renderPins()
   $('allow-list').scrollTop=$('editor').firstElementChild.scrollTop=0
   $('note').focus({preventScroll:true})
+}
+function editorLabels(){
+  const {id,previous,hit,ref}=work.draft
+  const {model}=work.current
+  $('edit-title').textContent=t(previous?'editNote':'newNote')
+  $('target').replaceChildren(t(hit?'hit':'selected',{part:display(id)}),
+    el('small','mono',id+' · '+(hit?hit.assembled.map(x=>x.toFixed(4)).join('  '):t(model.explicit?'wholePart':'wholeNode'))))
+  if(!model.explicit)$('target').append(el('small','',t('noManifest')))
+  showReference(ref)
 }
 function endEdit(){
   showReference(null)
@@ -287,24 +300,24 @@ $('editor').onsubmit=async e=>{
     if(!await work.save(fields,hit=>picture(viewer.capture(),hit)))return
     endEdit()
     $('notes').querySelector('.current')?.scrollIntoView({block:'nearest'})
-    notify(work.current.revision!==undefined?'批注已保存':'仅保存在当前页面，请导出交接包')
+    notify(work.current.revision!==undefined?t('saved'):t('tempSaved'))
   }catch(e){error(e)}
 }
 function removeIssue(i){
-  dialog('删除这条批注？',p(i.note),p('对应的截图和参考图也会移除。'),
-    row(button('取消',close),button('确认删除',async()=>{
+  dialog(t('deleteTitle'),p(i.note),p(t('deleteDetail')),
+    row(button(t('cancel'),close),button(t('confirmDelete'),async()=>{
       close()
       try{await work.remove(i)}catch(e){error(e)}
     },'danger')))
 }
 async function copyIssue(i){
-  const text=toMarkdown(buildReview(work.current.model,[i]))
-  try{await navigator.clipboard.writeText(text);notify('已复制修改单，图片请用交接包传递')}
+  const text=toMarkdown(buildReview(work.current.model,[i]),language)
+  try{await navigator.clipboard.writeText(text);notify(t('copied'))}
   catch{
     const area=el('textarea')
     area.value=text
     area.rows=12
-    dialog('复制修改单',area)
+    dialog(t('copyTitle'),area)
     area.select()
   }
 }
@@ -318,25 +331,28 @@ function download(name,blob){
 }
 function exportReview(){
   if(!issues().length){
-    dialog('还没有批注',p('先在模型上标记问题，或选中一个零件后点击「批注此件」。'),
-      row(button('开始标记',()=>{close();mode(true)},'primary')))
+    dialog(t('noNotes'),p(t('noNotesDetail')),
+      row(button(t('startPin'),()=>{close();mode(true)},'primary')))
     return
   }
   const {model,review,images}=work.current
-  const list=issues().map((i,n)=>p('#'+(n+1)+'　定位 '+selectedPart(i)+'　'+(i.allowedIds.length?'允许修改 '+i.allowedIds.join('、'):'只读')))
-  const zip=button('下载 ZIP',async()=>{
-    zip.disabled=true
-    try{
-      const blob=await exportZip(review,images)
-      if(!zip.isConnected||!$('modal').open)return
-      download('meshreview-'+model.modelSha256.slice(0,8)+'.zip',blob)
-      close()
-    }catch(e){if(zip.isConnected&&$('modal').open)error(e)}
-    finally{zip.disabled=false}
-  },'primary')
-  dialog('导出交接 · '+list.length+' 条批注',p('ZIP 包含修改单、截图和参考图，不含模型。请核对每条授权，手动交给协作者或 Agent。'),
-    ...list,row(button('仅 Markdown',()=>download('README.md',new Blob([toMarkdown(review)]))),
-      button('仅 JSON',()=>download('review.json',new Blob([JSON.stringify(review,null,2)]))),zip))
+  const summary=issues().map((i,n)=>p('#'+(n+1)+' · '+t('location',{id:selectedPart(i)})+' · '+access(i.allowedIds)))
+  function zipButton(label,locale,style=''){
+    const zip=button(label,async()=>{
+      zip.disabled=true
+      try{
+        const blob=await exportZip(review,images,locale)
+        if(!zip.isConnected||!$('modal').open)return
+        download('meshreview-'+model.modelSha256.slice(0,8)+'.zip',blob)
+        close()
+      }catch(e){if(zip.isConnected&&$('modal').open)error(e)}
+      finally{zip.disabled=false}
+    },style)
+    return zip
+  }
+  dialog(t('exportTitle',{count:summary.length}),p(t('zipContent')),
+    ...summary,...(language==='en'?[p(t('legacyHint'),'muted')]:[]),row(button(t('markdown'),()=>download('README.md',new Blob([toMarkdown(review,language)]))),
+      button(t('json'),()=>download('review.json',new Blob([JSON.stringify(review,null,2)]))),...(language==='en'?[zipButton(t('legacyZip'),'zh')]:[]),zipButton(t('zip'),language,'primary')))
 }
 async function importReview(file){
   const pending=await work.prepareImport(model=>importZip(file,model))
@@ -347,12 +363,12 @@ async function importReview(file){
     try{
       if(!await work.replace(base,data))return
       tab(true)
-      notify('已导入 '+issues().length+' 条批注')
+      notify(t('imported',{count:issues().length}))
     }catch(e){error(e)}
   }
   if(!issues().length)return replace()
-  dialog('替换当前批注？',p('导入的 '+data.review.issues.length+' 条将替换本机已有的 '+issues().length+' 条。请先导出需要保留的记录。'),
-    row(button('取消',close),button('确认替换',replace,'primary')))
+  dialog(t('replaceTitle'),p(t('replaceDetail',{incoming:data.review.issues.length,existing:issues().length})),
+    row(button(t('cancel'),close),button(t('replace'),replace,'primary')))
 }
 function comparison(proposal) {
   const {model,manifest,baseBytes,sampleBytes}=work.current
@@ -360,7 +376,7 @@ function comparison(proposal) {
 }
 function openModel(){
   const file=fileInput('.glb','glb-file'),parts=fileInput('.json','parts-file')
-  const load=button('打开',async()=>{
+  const load=button(t('open'),async()=>{
     const source=file.files[0],listing=parts.files[0]
     if(!source){file.click();return}
     close()
@@ -370,27 +386,37 @@ function openModel(){
         manifest:listing?parseManifest(await listing.text()):null
       }))
     }
-    catch(e){dialog('模型未打开',p(describe(e),'alert'),row(button('重新选择',openModel)))}
+    catch(e){dialog(t('openFailed'),p(describe(e),'alert'),row(button(t('retry'),openModel)))}
   },'primary')
-  dialog('打开本地模型',p('选择自包含的静态 GLB。未提供清单时，每个带网格的节点视为一件。文件仅在当前浏览器中读取，刷新后可重新选择。'),
-    ...field('模型 GLB',file),...field('零件清单 JSON（可选）',parts),row(button('载入启动模型',()=>{close();boot()}),load))
+  dialog(t('localTitle'),p(t('localInfo')),
+    ...field(t('glb'),file),...field(t('manifest'),parts),row(button(t('startup'),()=>{close();boot()}),load))
 }
 
-function render({model,manifest:mapping,sampleBytes,revision},opened){
+function modelLabels(){
+  const {model,sampleBytes,revision}=work.current
+  partLabels.clear()
+  for(const {id,label,anonymous,nodes} of model.parts){
+    const key=sampleBytes&&sampleLabels.get(id)
+    partLabels.set(id,key?t(key):anonymous?t('nodeLabel',{index:nodes[0]}):label||id)
+  }
+  const explicit=model.explicit
+  $('storage').textContent=t(revision===undefined?'temporary':work.hasTemporary?'otherTemporary':'persistent')
+  $('filename').textContent=$('filename').title=model.name
+  $('badge').hidden=!sampleBytes
+  $('parts-tab').querySelector('span').textContent=t(explicit?'parts':'nodes')
+  $('filter').placeholder=t(explicit?'search':'searchNode')
+  $('filter').setAttribute('aria-label',$('filter').placeholder)
+  $('whole').replaceChildren(icon('plus'),t(explicit?'whole':'annotateNode'))
+  $('spread').title=t(explicit?'layoutTitle':'layoutDisabled')
+  $('info').textContent=t(explicit?'manifestMode':'meshMode')+' · '+total()+' · '+model.modelSha256.slice(0,8)
+  $('info').title=model.modelSha256
+}
+function render({revision},opened){
   if(opened){
-    const {name}=model
-    const persist=revision!==undefined
-    $('storage').textContent=!persist?'仅保存在当前页面，请及时导出':work.hasTemporary?'其他模型有临时批注，关闭前请先导出':'批注保存在此浏览器'
-    if(!persist)notify('无法使用本地存储，请及时导出批注')
-    $('filename').textContent=name
-    $('filename').title=name
-    $('badge').hidden=!sampleBytes
-    $('parts-tab').firstChild.nodeValue=mapping?'零件 ':'节点 '
-    $('whole').replaceChildren(icon('plus'),mapping?'批注此件':'批注节点')
-    $('spread').title=mapping?'展开全部零件':'添加零件清单后启用'
-    $('info').textContent=(mapping?'零件清单':'网格节点')+' · '+model.parts.length+(mapping?' 件 · ':' 个节点 · ')+model.modelSha256.slice(0,8)
-    $('info').title=model.modelSha256
+    modelLabels()
+    if(revision===undefined)notify(t('storageFailed'))
     expanded=null
+    $('filter').value=''
     tab(false)
     mode(false)
     renderParts()
@@ -426,8 +452,8 @@ $('compare').onclick=()=>comparison()
 $('parts-tab').onclick=()=>tab(false)
 $('notes-tab').onclick=()=>tab(true)
 $('inspect').onclick=()=>mode(false)
-$('pin').onclick=()=>{mode(!marking);if(marking)notify('点击模型表面添加批注')}
-$('add').onclick=()=>{mode(true);notify('点击模型表面添加批注')}
+$('pin').onclick=()=>{mode(!marking);if(marking)notify(t('pinHint'))}
+$('add').onclick=()=>{mode(true);notify(t('pinHint'))}
 $('whole').onclick=()=>edit(null)
 $('attach').onclick=()=>$('reference').click()
 $('remove-ref').onclick=()=>{if(work.removeReference())showReference(null)}
@@ -439,13 +465,9 @@ $('fit').onclick=()=>viewer?.fit()
 $('putback').onclick=()=>{for(const id of viewer.snapshot().detached)viewer.toggle(id)}
 for(const b of all('[data-view]'))b.onclick=()=>viewer?.setView(b.dataset.view)
 for(const b of all('[data-color]'))b.onclick=()=>viewer?.setBackground(b.dataset.color)
-$('help').onclick=()=>dialog('使用 MeshReview',
-  p('拖动旋转，右键拖动平移，滚轮缩放。按 F 让模型适合画面。单击零件拆出，再点一次装回。全部展开后，点击只选中该件。'),
-  p('按 P 后点击表面，填写说明并勾选允许修改的零件。只定位不勾选时，整模型锁定。点击已保存的批注可还原视角。'),
-  p('导出 ZIP 与协作者交接。MCP 会话中也可在批注面板主动发送。保存批注时不会自动发送。'),
-  p('用「版本对比」核对单条批注，打开「三维热力图」查看形变或修改范围。表面距离按装配位置采样，切换原版和修订版可查看两个方向。'),
-  p('批注按模型和零件清单内容保存在此浏览器。清除网站数据或换电脑前请导出备份。'),
-  row(button('知道了',close,'primary')))
+$('help').onclick=()=>dialog(t('helpTitle'),
+  ...['helpView','helpPin','helpSend','helpCompare','helpStorage'].map(key=>p(t(key))),
+  row(button(t('ok'),close,'primary')))
 document.addEventListener('keydown',event=>{
   if(event.ctrlKey||event.metaKey||event.altKey||event.repeat||!work.current||work.blocked||$('modal').open||
       ['INPUT','TEXTAREA','SELECT'].includes(event.target.tagName))return
@@ -456,11 +478,32 @@ document.addEventListener('keydown',event=>{
 window.addEventListener('beforeunload',event=>{
   if(work.warnOnLeave){event.preventDefault();event.returnValue=true}
 })
+initLanguage($('language'),()=>{
+  $('toast').hidden=true
+  if(!work.current){
+    $('busy').textContent=viewer?t('chooseOther'):t('startupFailed')
+    return
+  }
+  const scroll=$('list').scrollTop
+  modelLabels()
+  renderParts()
+  $('list').scrollTop=scroll
+  renderNotes()
+  work.refreshSessionLabels()
+  if(work.draft){
+    editorLabels()
+    for(const label of all('#allow-list label')){
+      label.querySelector('.name').textContent=display(label.querySelector('input').value)
+    }
+  }
+  expanded=null
+  showSelection()
+})
 lock()
 try{
   viewer=createViewer($('model'),{onPick:pick,onChange:sync})
   await boot()
 }catch(e){
-  $('busy').textContent='启动失败，请使用支持 WebGL 2 的浏览器。'+describe(e)
+  $('busy').textContent=t('startupFailed')+' '+describe(e)
   $('open').disabled=true
 }
