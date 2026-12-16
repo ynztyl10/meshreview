@@ -20,9 +20,9 @@ function regular(file) {
 }
 /**
  * @typedef {{boot:{token:string}, handle:(req:http.IncomingMessage,res:http.ServerResponse)=>Promise<void>}} LocalEndpoint
- * @param {{file?:string,parts?:string,agent?:LocalEndpoint,project?:LocalEndpoint,source?:{modelBytes:Buffer,partsBytes:Buffer|null}}} [options]
+ * @param {{file?:string,parts?:string,agent?:LocalEndpoint,project?:LocalEndpoint,recent?:LocalEndpoint,source?:{modelBytes:Buffer,partsBytes:Buffer|null}}} [options]
  */
-export function createServer({file,parts,source,agent,project}={}) {
+export function createServer({file,parts,source,agent,project,recent}={}) {
   const assets = new Map()
   function set(url, src) {
     try {
@@ -54,7 +54,7 @@ export function createServer({file,parts,source,agent,project}={}) {
   set('/model.glb',source?.modelBytes??(file||demo.file))
   if(parts||fallback)set('/parts.json',source?.partsBytes??(parts||demo.parts))
   const init = JSON.stringify({name:path.basename(file||demo.file),sample:fallback,
-    manifest:assets.has('/parts.json'),agent:agent?.boot,project:project?.boot})
+    manifest:assets.has('/parts.json'),agent:agent?.boot,project:project?.boot,recent:recent?.boot})
   const server=http.createServer((req,res)=>{
     /** @param {number} status @param {string|Buffer} [msg] */
     const send=(status,msg='')=>{res.statusCode=status;res.end(msg)}
@@ -69,7 +69,8 @@ export function createServer({file,parts,source,agent,project}={}) {
     const entry=url==='/' && req.headers['sec-fetch-mode']==='navigate'
     if(req.headers.host!==host || (req.headers.origin&&req.headers.origin!=='http://'+host) ||
         (req.headers['sec-fetch-site']==='cross-site'&&!entry))return send(403)
-    const endpoint=url.startsWith('/agent/')?agent:url.startsWith('/project/')?project:undefined
+    const endpoint=url.startsWith('/agent/')?agent:url.startsWith('/project/')?project:
+      url.startsWith('/recent/')?recent:undefined
     if(endpoint){
       if(req.headers['x-meshreview-token']!==endpoint.boot.token ||
           (req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin') ||

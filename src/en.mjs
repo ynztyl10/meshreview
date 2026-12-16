@@ -123,6 +123,8 @@ export const en = {
     'Invalid project directory or snapshot. Check the backup or choose a new project directory.',
   PUBLISH_BUSY: 'Another revision is being checked.',
   READINESS_FAILED: 'Startup check failed for {0}',
+  RECENT_UNAVAILABLE:
+    'Could not reopen this project. Start with the original model and manifest to reconnect them.',
   REFERENCE_FORMAT: 'Choose a PNG, JPEG or WebP file of at most 32 MiB.',
   REPLY_LIMIT: 'This submission already has 1000 replies.',
   REQUEST_LIMIT: 'Wait for the current requests to finish.',

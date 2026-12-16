@@ -122,6 +122,7 @@ export const errorSchema = /** @type {const} */ ({
   PROJECT_INVALID: [],
   PUBLISH_BUSY: [],
   READINESS_FAILED: ['string'],
+  RECENT_UNAVAILABLE: [],
   REFERENCE_FORMAT: [],
   REPLY_LIMIT: [],
   REQUEST_LIMIT: [],

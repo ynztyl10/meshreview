@@ -20,7 +20,9 @@ async function flushDirectory(dir) {
   }
 }
 
-export async function openProject(directory, model) {
+// Automatic projects are validated on their first read/write. Explicit
+// directories must also fail before the CLI advertises a ready session.
+export async function openProject(directory, model, { lazy = false } = {}) {
   if (typeof directory !== 'string' || !directory.trim()) throw invalid()
   await mkdir(directory, { recursive: true, mode: 0o700 })
   const dir = join(await realpath(directory), '.meshreview')
@@ -107,6 +109,6 @@ export async function openProject(directory, model) {
     return hash === digest && (await latest()) === snapshot.n
   }
 
-  await read()
+  if (!lazy) await read()
   return { read, write, matches }
 }

@@ -6,12 +6,12 @@ export const messages = {
     en: 'Local 3D model review'
   },
   startHelp: {
-    zh: 'start 在后台启动，返回的 JSON 包含 url 和 session。省略模型时载入九件相机示例。',
-    en: 'start runs in the background and returns url and session as JSON. Omit the model to use the nine-part camera.'
+    zh: 'start 在后台启动，返回的 JSON 包含 url 和 session。省略模型时可继续最近项目或体验九件相机示例。',
+    en: 'start runs in the background and returns url and session as JSON. Omit the model to resume a recent project or try the sample camera.'
   },
   projectHelp: {
-    zh: '--project DIR 将启动模型的批注保存到本地项目目录，用相同模型和清单重新启动即可恢复。省略时保留浏览器存储。',
-    en: '--project DIR saves notes for the startup model on disk. Reopen with the same model and manifest to resume. Omit for browser storage.'
+    zh: '指定模型时，首次保存会创建本地项目。--project DIR 使用独立目录，--browser-only 仅使用原浏览器存储。',
+    en: 'With a model, saving creates a local project. Use --project DIR for a separate folder or --browser-only for legacy browser storage.'
   },
   mcpHelp: {
     zh: 'mcp 通过标准输入输出提供工具。只有指定 --root 后，才能从该目录回传修订版。',

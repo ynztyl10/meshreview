@@ -120,6 +120,7 @@ export const zh = {
   PROJECT_INVALID: '项目目录或快照无效，请检查备份，或选择新的项目目录。',
   PUBLISH_BUSY: '正在检查其他修订，请稍后再试',
   READINESS_FAILED: '启动检查未通过 {0}',
+  RECENT_UNAVAILABLE: '无法重新打开项目。请用原模型和清单启动，重新关联文件。',
   REFERENCE_FORMAT: '请选择 32 MiB 内的 PNG、JPEG 或 WebP',
   REPLY_LIMIT: '本批回复达到 1000 条上限',
   REQUEST_LIMIT: '请等待当前请求完成',

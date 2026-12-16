@@ -48,18 +48,18 @@ async function readRevision(root, file, capacity, signal) {
 }
 
 /**
- * @typedef {{file?: string, parts?: string, port?: number, root?: string, project?: string}} SessionOptions
+ * @typedef {{file?: string, parts?: string, port?: number, root?: string, project?: string, automatic?:boolean}} SessionOptions
  * @typedef {{id?:string, cursor?:number, timeoutMs?:number, submission?:string, images?:boolean, text?:string, file?:string}} ToolArguments
  * @param {SessionOptions} [options]
  */
-export async function createReviewSession({file, parts, port = 0, root, project:directory} = {}) {
+export async function createReviewSession({file, parts, port = 0, root, project:directory, automatic=false} = {}) {
   if (file === '' || parts === '' || (parts && !file)) throw failure('INVALID_MODEL_PATH')
   if (root !== undefined) {
     if (typeof root !== 'string' || !root.trim()) throw failure('INVALID_ROOT')
     root = await realpath(root)
     if (!(await stat(root)).isDirectory()) throw failure('INVALID_ROOT')
   }
-  const {source,project} = await prepareWorkspace(file, parts, directory)
+  const {source,project} = await prepareWorkspace(file, parts, directory, {browserOnly:!automatic, mcp:true})
   const {model,manifest} = source
   const {name} = model
   const { modelSha256, manifestSha256 } = model
