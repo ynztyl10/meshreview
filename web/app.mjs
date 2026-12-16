@@ -2,7 +2,7 @@ import { failure } from '/src/errors.mjs'
 import { describe, t, language, list, initLanguage } from './language.mjs'
 import { $, el, button, p, row, close, dialog, fileInput, field } from './dialog.mjs'
 import { openComparison } from './compare.mjs'
-import { loadWorkbench } from './transport.mjs'
+import { startup, loadWorkbench } from './transport.mjs'
 import { icon } from './icons.mjs'
 import { createWorkbench } from './workbench.mjs'
 import * as db from './storage.mjs'
@@ -26,11 +26,18 @@ function error(e){
   else notify(describe(e))
 }
 
-let viewer,startupError,recent,marking=false,expanded=null
+let viewer,startupError,viewerFailed=false,recent,options,marking=false,expanded=null
 let rows=[],pins=[],urls=[],refURL=null
 const work=createWorkbench({
   storage:db, lock, render,
-  load:(bytes,parts)=>viewer.load(bytes,parts),
+  load:(bytes,parts)=>{
+    if(!viewer){
+      viewerFailed=true
+      viewer=createViewer($('model'),{onPick:pick,onChange:sync})
+      viewerFailed=false
+    }
+    return viewer.load(bytes,parts)
+  },
   connect:(connection,model,project)=>connectAgent(connection,model,{notify,error,comparison,project,storage:db})
 })
 const sampleLabels=new Map([
@@ -57,6 +64,7 @@ function lock(){
     $(id).disabled=work.blocked||(!model&&id!=='open')
   }
   $('spread').disabled||=!model?.explicit
+  $('home').inert=work.busy
   $('language').disabled=work.busy
   $('side').inert=work.busy
   $('help').disabled=work.busy
@@ -376,18 +384,32 @@ function comparison(proposal) {
   const {model,manifest,baseBytes,sampleBytes}=work.current
   return openComparison({viewer,model,manifest,baseBytes,sampleBytes,active:work.active,issues,display},proposal)
 }
+function rememberPage(state){
+  const url=new URL(location.href)
+  url.hash=''
+  history.replaceState(state,'',url)
+}
 async function resume(item){
   close()
   try{
     if(await work.open(()=>recent.open(item))){
-      history.replaceState({recent:item.id},'')
+      rememberPage({recent:item.id})
       if(issues().length)tab(true)
+      await offerMigration(work.current)
     }
   }catch(e){
-    dialog(t('openFailed'),p(describe(e),'alert'),row(button(t('recent'),()=>showRecent())))
+    dialog(t('openFailed'),p(describe(e),'alert'),row(button(t('ok'),close)))
   }
 }
-async function showRecent(items){
+async function showHome(){
+  document.body.classList.add('at-home')
+  $('home').hidden=false
+  $('home-list').replaceChildren()
+  $('home-resume').hidden=true
+  rememberPage(null)
+  await showRecent(undefined,true)
+}
+async function showRecent(items,home=false){
   try{
     items??=await recent.list()
     const cards=items.map(item=>{
@@ -400,32 +422,52 @@ async function showRecent(items){
       const forget=button(t('forget'),async()=>{
         try{
           await recent.forget(item.id)
-          if(history.state?.recent===item.id)history.replaceState(null,'')
-          if(forget.isConnected&&$('modal').open)await showRecent()
+          if(history.state?.recent===item.id)rememberPage(null)
+          if(forget.isConnected&&(home||$('modal').open))await showRecent(undefined,home)
         }catch(e){error(e)}
       },'link')
       return el('div','recent-item',open,forget)
     })
+    if(home){
+      $('home-resume').hidden=!items.length
+      $('home-resume').onclick=()=>resume(items[0])
+      $('home-list').replaceChildren(...(items.length?cards:[p(t('noRecent'))]))
+      return
+    }
     dialog(t('recent'),p(t(cards.length?'recentHint':'noRecent')),...cards,
-      row(button(t('openModel'),openModel),button(t(work.current.sampleBytes?'tryCamera':'continueModel'),close,'primary')))
+      row(button(t('openModel'),openModel),button(t('continueModel'),close,'primary')))
   }catch(e){error(e)}
 }
 function openModel(){
   const file=fileInput('.glb','glb-file'),parts=fileInput('.json','parts-file')
-  const load=button(t('open'),async()=>{
+  async function load(keep){
     const source=file.files[0],listing=parts.files[0]
     if(!source){file.click();return}
     close()
     try{
-      if(await work.open(async()=>({
-        options:{name:source.name}, bytes:await source.arrayBuffer(),
-        manifest:listing?parseManifest(await listing.text()):null
-      })))history.replaceState(null,'')
+      let saved
+      const opened=await work.open(async()=>{
+        const manifest=listing?parseManifest(await listing.text()):null
+        if(keep)saved=await recent.copy(source,listing)
+        return {options:{name:source.name},bytes:await source.arrayBuffer(),manifest,project:saved?.project}
+      })
+      if(!opened)return
+      rememberPage(saved?{recent:saved.id}:null)
+      if(issues().length)tab(true)
+      if(keep)await offerMigration(work.current)
     }
-    catch(e){dialog(t('openFailed'),p(describe(e),'alert'),row(button(t('retry'),openModel)))}
-  },'primary')
-  dialog(t('localTitle'),...(recent?[button(t('recent'),()=>showRecent(),'accent')]:[]),p(t('localInfo')),
-    ...field(t('glb'),file),...field(t('manifest'),parts),row(button(t('startup'),()=>{close();boot()}),load))
+    catch(e){dialog(t('openFailed'),p(viewerFailed?t('startupFailed'):describe(e),'alert'),row(button(t('retry'),openModel)))}
+  }
+  const navigation=[]
+  if($('home').hidden){
+    if(options?.home)navigation.push(button(t('home'),()=>{close();showHome()},'accent'))
+    if(recent)navigation.push(button(t('recent'),()=>showRecent(),'accent'))
+  }
+  const buttons=recent?[button(t('browserOnly'),()=>load(false)),button(t('keepLocal'),()=>load(true),'primary')]:
+    [button(t('open'),()=>load(false),'primary')]
+  if(!options?.home)buttons.unshift(button(t('startup'),()=>{close();boot()}))
+  dialog(t('localTitle'),...navigation,p(t(recent?'copyInfo':'localInfo')),
+    ...field(t('glb'),file),...field(t('manifest'),parts),row(...buttons))
 }
 
 function modelLabels(){
@@ -450,6 +492,8 @@ function modelLabels(){
 }
 function render({revision},opened){
   if(opened){
+    $('home').hidden=true
+    document.body.classList.remove('at-home')
     startupError=undefined
     modelLabels()
     if(revision===undefined)notify(t('storageFailed'))
@@ -468,26 +512,39 @@ function showStartupStatus(){
     return
   }
   const detail=describe(startupError)
-  $('busy').textContent=viewer?detail:t('startupFailed')+' '+detail
+  $('busy').textContent=viewerFailed?t('startupFailed')+' '+detail:detail
 }
-async function boot(initial=false){
+$('home-open').onclick=openModel
+$('home-sample').onclick=()=>boot(false,true)
+async function boot(initial=false,sample=false){
   try{
-    if(!await work.open(async()=>{
-      const input=await loadWorkbench()
-      recent=input.recent
-      return input
-    }))return
+    const state=initial?history.state:null
+    const requested=initial&&location.hash.startsWith('#project=')?location.hash.slice(9):null
+    if(initial||!options)({options,recent}=await startup())
+    if(recent&&(requested||state?.recent)){
+      const items=await recent.list()
+      const item=items.find(i=>i.id===(requested||state.recent))
+      if(options.home)await showHome()
+      if(item)return resume(item)
+      if(requested)throw failure('RECENT_UNAVAILABLE')
+    }
+    if(options.home&&!sample&&!state?.sample)return showHome()
+    if(!await work.open(()=>loadWorkbench(options)))return
+    rememberPage(options.home?{sample:true}:null)
     const base=work.current
-    const previous=initial&&history.state?.recent
-    if(!initial)history.replaceState(null,'')
-    if(recent && (previous||base.sampleBytes||(!base.model.explicit && base.revision===null))){
+    if(recent&&!base.sampleBytes&&!base.model.explicit&&base.revision===null){
       const list=await recent.list()
       if(base!==work.current||work.blocked||$('modal').open)return
-      const item=list.find(i=>i.id===previous)
-      if(item)return resume(item)
-      const choices=base.sampleBytes?list:list.filter(i=>i.id.startsWith(base.model.modelSha256+'-')&&i.parts)
+      const choices=list.filter(i=>i.id.startsWith(base.model.modelSha256+'-')&&i.parts)
       if(choices.length)return showRecent(choices)
     }
+    await offerMigration(base)
+  }catch(e){
+    error(e)
+    if(!work.current){startupError=e;showStartupStatus()}
+  }
+}
+async function offerMigration(base){
     // Keep older browser data intact. Migration is always an explicit copy.
     if(base.project?.automatic && base.revision===null){
       const saved=await db.read(base.model).catch(()=>null)
@@ -504,11 +561,6 @@ async function boot(initial=false){
       dialog(t('legacyTitle'),p(t('legacyInfo',{count:review.issues.length})),
         row(button(t('cancel'),close),button(t('copyNotes'),copy,'primary')))
     }
-  }
-  catch(e){
-    error(e)
-    if(!work.current){startupError=e;showStartupStatus()}
-  }
 }
 function onFile(id,action){
   $(id).onchange=async event=>{
@@ -548,10 +600,10 @@ $('putback').onclick=()=>{for(const id of viewer.snapshot().detached)viewer.togg
 for(const b of all('[data-view]'))b.onclick=()=>viewer?.setView(b.dataset.view)
 for(const b of all('[data-color]'))b.onclick=()=>viewer?.setBackground(b.dataset.color)
 $('help').onclick=()=>dialog(t('helpTitle'),
-  ...['helpView','helpPin','helpSend','helpCompare',recent&&work.current?.project?'autoHelp':work.current?.project?'helpProject':'helpStorage'].map(key=>p(t(key))),
+  ...['helpView','helpPin','helpSend','helpCompare',recent&&work.current?.project?'localCopyHelp':work.current?.project?'helpProject':'helpStorage'].map(key=>p(t(key))),
   row(button(t('ok'),close,'primary')))
 document.addEventListener('keydown',event=>{
-  if(event.ctrlKey||event.metaKey||event.altKey||event.repeat||!work.current||work.blocked||$('modal').open||
+  if(!$('home').hidden||event.ctrlKey||event.metaKey||event.altKey||event.repeat||!work.current||work.blocked||$('modal').open||
       ['INPUT','TEXTAREA','SELECT'].includes(event.target.tagName))return
   if(event.key==='Escape')mode(false)
   if(event.key.toLowerCase()==='f')viewer.fit()
@@ -562,6 +614,7 @@ window.addEventListener('beforeunload',event=>{
 })
 initLanguage($('language'),()=>{
   $('toast').hidden=true
+  if(!$('home').hidden){showHome();return}
   if(!work.current){
     showStartupStatus()
     return
@@ -583,7 +636,6 @@ initLanguage($('language'),()=>{
 })
 lock()
 try{
-  viewer=createViewer($('model'),{onPick:pick,onChange:sync})
   await boot(true)
 }catch(e){
   startupError=e

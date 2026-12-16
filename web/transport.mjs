@@ -9,13 +9,21 @@ async function asset(url) {
   return response
 }
 
-export async function loadWorkbench() {
+export async function startup() {
   const options = await (await asset('/boot.json')).json()
-  const bytes = await (await asset('/model.glb')).arrayBuffer()
-  const manifest = options.manifest ? parseManifest(await (await asset('/parts.json')).text()) : null
-  const project = options.project && createProjectStorage(options.project.token, options.project.automatic)
   const recent = options.recent && createRecent(options.recent.token)
-  return { options, bytes, manifest, project, recent }
+  return { options, recent }
+}
+
+export async function loadWorkbench(options) {
+  const sample = !!options.home
+  const bytes = await (await asset(sample ? '/sample.glb' : '/model.glb')).arrayBuffer()
+  const manifest =
+    sample || options.manifest
+      ? parseManifest(await (await asset(sample ? '/sample.json' : '/parts.json')).text())
+      : null
+  const project = options.project && createProjectStorage(options.project.token, options.project.automatic)
+  return { options: sample ? { name: 'pocket.glb', sample: true } : options, bytes, manifest, project }
 }
 
 function createRecent(token) {
@@ -29,6 +37,23 @@ function createRecent(token) {
     return response
   }
   return {
+    async copy(file, parts) {
+      if (file.size + (parts?.size ?? 0) > 256 * 1024 ** 2) throw failure('MODEL_COPY_LIMIT')
+      if (parts && !parts.size) throw failure('MANIFEST_JSON')
+      const response = await fetch('/recent/copy', {
+        method: 'POST',
+        redirect: 'error',
+        headers: {
+          'X-MeshReview-Token': token,
+          'X-Model-Name': encodeURIComponent(file.name),
+          'X-Manifest-Size': String(parts?.size ?? 0)
+        },
+        body: new Blob(parts ? [parts, file] : [file], { type: 'application/octet-stream' })
+      })
+      if (!response.ok) throw fromResponse(await response.json().catch(() => ({})), 'MODEL_COPY_FAILED')
+      const { id } = await response.json()
+      return { id, project: createProjectStorage(token, true, '/recent/' + id + '/review') }
+    },
     async list() {
       return (await request('list')).json()
     },
