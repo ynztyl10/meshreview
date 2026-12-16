@@ -11,6 +11,14 @@
 - 业务异常使用 `throw failure('MANIFEST_EMPTY', part.id)`。先在 `src/error-schema.mjs` 登记错误码和参数类型，再在 `src/en.mjs` 和 `src/zh.mjs` 填写对应文案。参数只接受有限数值或字符串，字符串上限为 256 个 UTF-16 码元。避免包含令牌、绝对路径或原始文件内容。
 - CLI 和 MCP 通过 `diagnostic` 输出错误，网页用 `describe` 展示。测试用 `assert.rejects(operation, { code: 'MANIFEST_EMPTY' })` 断言业务行为。文案和参数单独验证。JSON-RPC 协议错误仍使用数字码。
 
+## 中英文文案
+
+- `src/locale.mjs` 处理语言选择、具名占位符和英文单复数。工作台与命令行分别在 `web/messages.mjs`、`bin/messages.mjs` 成对维护文案。静态元素使用 `data-i18n`，动态内容用 `t` 和文本节点。用户输入、文件名、零件 ID 和协议字段不能用作翻译键。
+- `src/report.mjs` 的两种报告均参与 ZIP 严格校验。已发布的模板必须保留，修改模板时应保留对旧格式的精确识别。实时交接始终使用原始中文模板，避免改变内容摘要。
+- 运行 `node --test test/locale.test.mjs test/errors.test.mjs test/archive.test.mjs test/history.test.mjs` 检查词条、诊断、协议和交接兼容性。浏览器回归还覆盖切换语言、草稿、参考图、授权、发送状态和两种导出方式。
+
+## 开发工具
+
 开发工具单独安装，CI 使用 Node.js 24 执行以下检查。
 
 ```sh

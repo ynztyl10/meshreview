@@ -5,6 +5,12 @@ description: 在本机安装、启动 MeshReview 三维验收台，检视 GLB，
 
 # MeshReview
 
+## 语言与兼容性 · Language and compatibility
+
+CLI 和 MCP 默认使用中文。设置 `MESHREVIEW_LANG=en` 可切换为英文。工作台可在右上角切换语言。给 v0.2.0-alpha.2 或更早版本交接时请使用中文报告。
+
+Set `MESHREVIEW_LANG=en` for English CLI help and MCP tools. Choose English in the workbench or open the URL with `?lang=en`. Use **Legacy ZIP** for v0.2.0-alpha.2 or earlier. Keep the original IDs, file names and user notes intact.
+
 ## 打开工作台
 
 工作目录选含 `bin/meshreview.mjs` 的包根。独立 Skill 包与本文件同级，源码或 npm 安装版从本文件向上两层。需要 Node.js 22+ 和支持 WebGL 2 的浏览器。CLI 可从其他目录用绝对路径调用，模型参数相对调用者的工作目录。
@@ -32,7 +38,7 @@ node bin/meshreview.mjs start --install "model.glb" --parts "parts.json"
 
 ## ZIP 交接和核对修订
 
-普通启动时，网页批注保存在浏览器。用户需要导出交接并把文件交给你。该操作不会自动唤醒 Agent。原始模型和原清单另行提供。只有批注没有匹配的原模型时，可读文字和图片，明确说明尚未验证身份，勿据此修改。初次只需读包时可先运行 `node bin/meshreview.mjs doctor --install`。
+普通启动时，网页批注保存在浏览器。用户需要导出交接包并把文件交给你。该操作不会自动唤醒 Agent。原始模型和原清单另行提供。只有批注没有匹配的原模型时，可读文字和图片，明确说明尚未验证身份，勿据此修改。初次只需读包时可先运行 `node bin/meshreview.mjs doctor --install`。
 
 ```sh
 node bin/meshreview.mjs review "base.glb" --parts "parts.json" --review "notes.zip"

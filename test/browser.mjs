@@ -11,6 +11,7 @@ import { inspectModel } from '../src/model.mjs'
 import { importZip } from '../src/archive.mjs'
 import { hash } from '../src/diff.mjs'
 import { stalePreview } from './browser-preview.mjs'
+import { checkLanguages } from './browser-language.mjs'
 import { workbenchRaces } from './browser-state.mjs'
 import { staleTab, replaceRevision, disconnectedEdit, sendAcrossDisconnect } from './browser-agent.mjs'
 
@@ -22,7 +23,7 @@ try{
   server.listen(0,'127.0.0.1')
   await once(server,'listening')
   const url='http://127.0.0.1:'+server.address().port+'/'
-  const page=await browser.newPage({viewport:{width:1390,height:862},acceptDownloads:true})
+  const page=await browser.newPage({locale:'zh-CN',viewport:{width:1390,height:862},acceptDownloads:true})
   page.setDefaultTimeout(20000)
   const events=[]
   page.on('pageerror',e=>events.push(e.message))
@@ -38,6 +39,7 @@ try{
   await mkdir('reports',{recursive:true})
   const bytes=await readFile(demo.file)
   const model={...await inspectModel(bytes,JSON.parse(await readFile(demo.parts))),name:'pocket.glb'}
+  await checkLanguages(browser,url)
   await page.goto(url)
   const transportCodes = await page.evaluate(async () => {
     const { createAgentRequest } = await import('/transport.mjs')
@@ -303,7 +305,7 @@ try{
   const root=await mkdtemp(join(tmpdir(),'meshreview-ui-'))
   const session=await createReviewSession({root})
   try{
-    const context=await browser.newContext({viewport:{width:1390,height:862}})
+    const context=await browser.newContext({locale:'zh-CN',viewport:{width:1390,height:862}})
     const live=await context.newPage()
     live.setDefaultTimeout(20000)
     live.on('pageerror',e=>events.push(e.message))
@@ -341,6 +343,12 @@ try{
     assert.notEqual(resent.submission,submission)
     await call('reply_issue',{id,submission:resent.submission,text:'仅针对重新发送的版本'})
     await live.locator('.responses').filter({hasText:'仅针对重新发送的版本'}).waitFor()
+    await live.selectOption('#language','en')
+    await live.getByText('1 note sent',{exact:true}).waitFor()
+    await live.getByText('Manage',{exact:true}).click()
+    await live.getByText('Withdraw',{exact:true}).waitFor()
+    await live.click('#close')
+    await live.selectOption('#language','zh')
     await disconnectedEdit(live)
     assert.equal(await live.locator('.responses').count(),0)
     await press('管理发送')
@@ -362,7 +370,7 @@ try{
     await session.close()
     await rm(root,{recursive:true,force:true})
   }
-  console.log('Browser checks passed · GLB, 7 views, detach, permissions, delete/add, ZIP, reload, compare, heatmap, narrow viewport, MCP handoff and revision, local requests')
+  console.log('Browser checks passed · zh/en, GLB, 7 views, detach, permissions, delete/add, ZIP, reload, compare, heatmap, narrow viewport, MCP handoff and revision, local requests')
 }finally{
   server.close()
   await browser.close()

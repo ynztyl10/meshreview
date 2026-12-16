@@ -2,6 +2,10 @@
 
 从 v0.2.0-alpha.1 起，源码包和独立 Skill 包均支持 MCP。工作台和 MCP 客户端在同一台电脑上运行。只想看三维热力图时，使用普通的 `start` 就够了。
 
+[English guide](mcp.en.md)
+
+当前源码默认使用中文工具描述和诊断。要切换到英文，可在下例 `meshreview` 的 `command` 同级添加 `"env": {"MESHREVIEW_LANG": "en"}` 并重启服务。工作台也可单独切换语言。工具名、参数、批注原文、授权和已发送的批次不变。
+
 ## 用相机跑通一次
 
 1. 在含 `bin/meshreview.mjs` 的目录运行 `node bin/meshreview.mjs doctor --install`，确认 `ok` 为 true。需要 Node.js 22+ 和 npm。首次安装需要网络或 npm 缓存。
@@ -58,4 +62,4 @@
 - MCP 使用 [stdio](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports)。支持 [逐请求版本声明](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning) 以及 [初始化握手](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle)（2025-11-25、2025-06-18）。标准输出仅用于协议，直接在终端运行 `mcp` 会等待客户端请求。
 - 网页只连本机。发送内容含全部已保存批注、模型和零件元数据、截图及参考图，不含 GLB。连接的客户端可能把工具返回值交给云端模型。只给信任的客户端开通，并核对可共享的内容。模型名、批注文字、图片及回复均按外部数据处理。
 - 会话仅在进程内保存已送批次、回复和候选文件。一次提交最多 200 条、ZIP 不超过 128 MiB。每批至多 1000 条回复，修订 GLB 共 512 MiB，每条只保留最新一版。断开客户端、关闭进程会结束工作台。原始文件和浏览器中的本地记录不会被这个操作删除。
-- 修改本地批注不会自动更新Agent 所见的快照。工作台提示「Agent 持有其他版本」时，先核对内容，再重新发送或撤回。Agent 应重新读取最新批次，不可拿新批次编号补交按旧指令制作的版本。
+- 修改本地批注不会自动更新 Agent 所见的快照。工作台提示「Agent 持有其他版本」时，先核对内容，再重新发送或撤回。Agent 应重新读取最新批次，不可拿新批次编号补交按旧指令制作的版本。
