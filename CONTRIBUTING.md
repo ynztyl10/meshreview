@@ -67,3 +67,21 @@ npm run check:browser
 - 交接范围按单条批注核对。新增导入入口需限制大小、路径和类型。浏览器渲染来自模型及备注的文本时一律使用纯文本。
 - 报告问题时请使用合成模型。避免附上真实项目的修改包、私有文件名、凭证或浏览器存储。
 - 本地打包用 `npm pack --dry-run` 核对清单。发版前在空目录分别验证源码和实际安装包，复核依赖、许可证、离线运行、文件白名单和网络请求。
+
+## npm 分发与首次发布
+
+npm 和 pnpm 使用同一个 `meshreview` 包。发布目录由根 `package.json` 的 `files` 指定。开发工具、测试、截图和 Skill 单独随 GitHub 下载包分发。更新版本时同步根锁文件。预览版使用 `x.y.z-alpha.N` 和 `publishConfig.tag=alpha`，稳定版使用 `x.y.z` 和 `latest`。
+
+在 Linux 上使用 Node.js 24、npm 11.5.1+ 和 pnpm 11.25.0 运行 `npm run check:package`。该命令从当前目录打包，在独立的临时目录检查 npm 和 pnpm 全局安装、`pnpm dlx`、示例资源与跨安装的端口复用，最后执行发布预演并输出 SHA-512。预演不会上传包。安装依赖需要访问 npm 或可用缓存。
+
+第一次发布需要有权管理包名的 npm 账号。在通过 CI 的干净发布提交上运行上述检查，登录 npm 并按提示完成双因素验证。核对以下命令输出的摘要与测试结果一致后，再执行最后一行。首次发布时保持 GitHub 仓库变量 `NPM_PUBLISH_ENABLED` 未设置，避免重复发布。
+
+```sh
+npm whoami --registry=https://registry.npmjs.org/
+npm pack --ignore-scripts --json
+npm publish ./meshreview-0.3.0-alpha.1.tgz --ignore-scripts --access public --tag alpha
+```
+
+后续可在 npm 的包设置中添加 [Trusted Publisher](https://docs.npmjs.com/trusted-publishers/)，选择 GitHub Actions，填写所有者 `ynztyl10`、仓库 `meshreview` 和工作流文件名 `publish.yml`，留空环境名。准备好下一次发布时再完成绑定，并将仓库变量 `NPM_PUBLISH_ENABLED` 设为 `true`。无需配置长期 npm Token。
+
+发布 GitHub Release 会在对应标签上重新执行完整检查。标签必须为 `v` 加包版本。预览版勾选 Pre-release，稳定版取消勾选。只有发布任务拥有 OIDC 权限，它会核对打包摘要和发布渠道。普通推送、PR 和草稿 Release 不发布。发布后用 `npm view meshreview@alpha version dist.integrity` 核对版本和摘要，再用 `pnpm dlx meshreview@alpha doctor` 验证公共安装。稳定版将命令中的 `alpha` 换为 `latest`。

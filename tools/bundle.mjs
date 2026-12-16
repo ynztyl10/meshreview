@@ -29,7 +29,8 @@ const source=[...core,...skill,...tests,
   'CONTRIBUTING.md','README.md','README.en.md','docs/compare.png','docs/parts.png','docs/heatmap.png',
   'tools/package.json','tools/package-lock.json','tools/eslint.config.mjs','tools/lint.test.mjs','tools/tsconfig.json','tools/tsconfig.core.json','tools/prettier.json',
   'test/package.json','test/package-lock.json','tools/coverage.mjs',
-  '.github/ISSUE_TEMPLATE/bug_report.md','.github/workflows/checks.yml','tools/bundle.mjs']
+  '.github/ISSUE_TEMPLATE/bug_report.md','.github/workflows/checks.yml','.github/workflows/publish.yml',
+  'tools/check-package.mjs','tools/bundle.mjs']
 fs.mkdirSync('dist',{recursive:true})
 async function build(kind,paths){
   const files={}
