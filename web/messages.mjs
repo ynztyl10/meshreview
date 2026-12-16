@@ -212,6 +212,29 @@ export const messages = {
     zh: '本机工作台',
     en: 'Local workspace'
   },
+  tryCamera: { zh: '体验相机示例', en: 'Try the sample camera' },
+  recent: { zh: '最近项目', en: 'Recent projects' },
+  recentHint: {
+    zh: '选择项目继续审阅。移出列表会保留批注和原文件。',
+    en: 'Select a project to resume. Removing it from this list keeps notes and original files.'
+  },
+  forget: { zh: '移出列表', en: 'Remove from list' },
+  noRecent: { zh: '暂无最近项目', en: 'No recent projects' },
+  continueModel: { zh: '继续查看当前模型', en: 'Continue with current model' },
+  legacyTitle: { zh: '找到此浏览器中的批注', en: 'Found notes in this browser' },
+  legacyInfo: {
+    zh: '将已有的 {count} 条批注和图片复制到本地项目？原浏览器记录会保留。',
+    en: [
+      'Copy {count} existing note and its images to the local project? The browser copy will remain.',
+      'Copy {count} existing notes and their images to the local project? The browser copy will remain.'
+    ]
+  },
+  copyNotes: { zh: '复制到项目', en: 'Copy to project' },
+  autoStorage: { zh: '批注自动保存到本机', en: 'Notes are saved on this computer' },
+  autoHelp: {
+    zh: '保存批注后，可从「打开模型 → 最近项目」继续审阅。模型或清单移位后，用原文件重新启动即可关联。通过文件选择器打开的文件仍使用浏览器存储。',
+    en: 'After saving, use Open model → Recent projects to resume. If the original files move, start with them again to reconnect. Files picked in the browser use browser storage.'
+  },
   project: { zh: '本地项目', en: 'Local project' },
   projectStorage: { zh: '批注保存在项目目录', en: 'Notes are saved in the project folder' },
   projectSaved: { zh: '已保存到本地项目', en: 'Note saved to the local project' },

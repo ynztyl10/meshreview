@@ -13,8 +13,35 @@ export async function loadWorkbench() {
   const options = await (await asset('/boot.json')).json()
   const bytes = await (await asset('/model.glb')).arrayBuffer()
   const manifest = options.manifest ? parseManifest(await (await asset('/parts.json')).text()) : null
-  const project = options.project && createProjectStorage(options.project.token)
-  return { options, bytes, manifest, project }
+  const project = options.project && createProjectStorage(options.project.token, options.project.automatic)
+  const recent = options.recent && createRecent(options.recent.token)
+  return { options, bytes, manifest, project, recent }
+}
+
+function createRecent(token) {
+  async function request(path, method = 'GET') {
+    const response = await fetch('/recent/' + path, {
+      method,
+      headers: { 'X-MeshReview-Token': token },
+      redirect: 'error'
+    })
+    if (!response.ok) throw failure('RECENT_UNAVAILABLE')
+    return response
+  }
+  return {
+    async list() {
+      return (await request('list')).json()
+    },
+    async forget(id) {
+      await request(id + '/forget', 'POST')
+    },
+    async open({ id, name, parts }) {
+      const bytes = await (await request(id + '/open', 'POST')).arrayBuffer()
+      const manifest = parts ? parseManifest(await (await request(id + '/parts.json')).text()) : null
+      const project = createProjectStorage(token, true, '/recent/' + id + '/review')
+      return { options: { name }, bytes, manifest, project }
+    }
+  }
 }
 
 /** @param {string} token @param {AbortSignal} signal */

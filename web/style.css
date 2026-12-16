@@ -264,3 +264,9 @@ dialog:has(.heat){width:min(1100px,96vw)}
   :lang(en) .topbar{padding:0 1px;gap:0}
   #colors{gap:0}
 }
+.recent-item{display:flex;align-items:center;gap:6px;padding:5px 0;border-bottom:1px solid var(--line)}
+.recent-open{flex:1;display:grid;grid-template-columns:minmax(0,1fr);text-align:left;gap:3px;padding:9px 8px;background:transparent;border-color:transparent}
+.recent-open strong,.recent-open small{overflow:hidden;text-overflow:ellipsis}
+.recent-open small{color:var(--weak);font-size:11px}
+.recent-item .link{font-size:12px}
+#dialog-body>.accent{margin-bottom:12px}

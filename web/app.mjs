@@ -8,7 +8,7 @@ import { createWorkbench } from './workbench.mjs'
 import * as db from './storage.mjs'
 import { createViewer } from '/src/viewer.mjs'
 import { parseManifest } from '/src/model.mjs'
-import { buildReview, toMarkdown } from '/src/review.mjs'
+import { buildReview, toMarkdown, validateReview } from '/src/review.mjs'
 import { exportZip, importZip } from '/src/archive.mjs'
 import { connectAgent } from './agent.mjs'
 
@@ -26,7 +26,7 @@ function error(e){
   else notify(describe(e))
 }
 
-let viewer,startupError,marking=false,expanded=null
+let viewer,startupError,recent,marking=false,expanded=null
 let rows=[],pins=[],urls=[],refURL=null
 const work=createWorkbench({
   storage:db, lock, render,
@@ -376,6 +376,40 @@ function comparison(proposal) {
   const {model,manifest,baseBytes,sampleBytes}=work.current
   return openComparison({viewer,model,manifest,baseBytes,sampleBytes,active:work.active,issues,display},proposal)
 }
+async function resume(item){
+  close()
+  try{
+    if(await work.open(()=>recent.open(item))){
+      history.replaceState({recent:item.id},'')
+      if(issues().length)tab(true)
+    }
+  }catch(e){
+    dialog(t('openFailed'),p(describe(e),'alert'),row(button(t('recent'),()=>showRecent())))
+  }
+}
+async function showRecent(items){
+  try{
+    items??=await recent.list()
+    const cards=items.map(item=>{
+      const open=button('',()=>resume(item),'recent-open')
+      const date=new Date(item.updated).toLocaleDateString(language,{month:'short',day:'numeric',year:'numeric'})
+      const [model,manifest]=item.id.split('-')
+      const detail=(item.parts||t('meshMode'))+' · '+model.slice(0,8)+(item.parts?' / '+manifest.slice(0,8):'')
+      open.append(el('strong','',item.name),el('small','',detail),el('small','',date))
+      open.title=item.name+' · '+detail
+      const forget=button(t('forget'),async()=>{
+        try{
+          await recent.forget(item.id)
+          if(history.state?.recent===item.id)history.replaceState(null,'')
+          if(forget.isConnected&&$('modal').open)await showRecent()
+        }catch(e){error(e)}
+      },'link')
+      return el('div','recent-item',open,forget)
+    })
+    dialog(t('recent'),p(t(cards.length?'recentHint':'noRecent')),...cards,
+      row(button(t('openModel'),openModel),button(t(work.current.sampleBytes?'tryCamera':'continueModel'),close,'primary')))
+  }catch(e){error(e)}
+}
 function openModel(){
   const file=fileInput('.glb','glb-file'),parts=fileInput('.json','parts-file')
   const load=button(t('open'),async()=>{
@@ -383,14 +417,14 @@ function openModel(){
     if(!source){file.click();return}
     close()
     try{
-      await work.open(async()=>({
+      if(await work.open(async()=>({
         options:{name:source.name}, bytes:await source.arrayBuffer(),
         manifest:listing?parseManifest(await listing.text()):null
-      }))
+      })))history.replaceState(null,'')
     }
     catch(e){dialog(t('openFailed'),p(describe(e),'alert'),row(button(t('retry'),openModel)))}
   },'primary')
-  dialog(t('localTitle'),p(t('localInfo')),
+  dialog(t('localTitle'),...(recent?[button(t('recent'),()=>showRecent(),'accent')]:[]),p(t('localInfo')),
     ...field(t('glb'),file),...field(t('manifest'),parts),row(button(t('startup'),()=>{close();boot()}),load))
 }
 
@@ -403,7 +437,7 @@ function modelLabels(){
   }
   const explicit=model.explicit
   $('workspace-label').textContent=t(work.current.project?'project':'local')
-  $('storage').textContent=t(work.current.project?'projectStorage':revision===undefined?'temporary':work.hasTemporary?'otherTemporary':'persistent')
+  $('storage').textContent=t(work.current.project?.automatic?'autoStorage':work.current.project?'projectStorage':revision===undefined?'temporary':work.hasTemporary?'otherTemporary':'persistent')
   $('filename').textContent=$('filename').title=model.name
   $('badge').hidden=!sampleBytes
   $('parts-tab').querySelector('span').textContent=t(explicit?'parts':'nodes')
@@ -436,8 +470,41 @@ function showStartupStatus(){
   const detail=describe(startupError)
   $('busy').textContent=viewer?detail:t('startupFailed')+' '+detail
 }
-async function boot(){
-  try{await work.open(loadWorkbench)}
+async function boot(initial=false){
+  try{
+    if(!await work.open(async()=>{
+      const input=await loadWorkbench()
+      recent=input.recent
+      return input
+    }))return
+    const base=work.current
+    const previous=initial&&history.state?.recent
+    if(!initial)history.replaceState(null,'')
+    if(recent && (previous||base.sampleBytes||(!base.model.explicit && base.revision===null))){
+      const list=await recent.list()
+      if(base!==work.current||work.blocked||$('modal').open)return
+      const item=list.find(i=>i.id===previous)
+      if(item)return resume(item)
+      const choices=base.sampleBytes?list:list.filter(i=>i.id.startsWith(base.model.modelSha256+'-')&&i.parts)
+      if(choices.length)return showRecent(choices)
+    }
+    // Keep older browser data intact. Migration is always an explicit copy.
+    if(base.project?.automatic && base.revision===null){
+      const saved=await db.read(base.model).catch(()=>null)
+      if(!saved?.review?.issues?.length||work.current!==base||work.blocked||$('modal').open)return
+      const review=validateReview(saved.review,base.model)
+      const copy=async()=>{
+        close()
+        try{
+          const latest=await db.read(base.model)
+          if(!latest||latest.revision!==saved.revision)throw failure('STORAGE_CONFLICT')
+          if(await work.replace(base,{review,images:saved.images})){tab(true);notify(t('imported',{count:review.issues.length}))}
+        }catch(e){error(e)}
+      }
+      dialog(t('legacyTitle'),p(t('legacyInfo',{count:review.issues.length})),
+        row(button(t('cancel'),close),button(t('copyNotes'),copy,'primary')))
+    }
+  }
   catch(e){
     error(e)
     if(!work.current){startupError=e;showStartupStatus()}
@@ -481,7 +548,7 @@ $('putback').onclick=()=>{for(const id of viewer.snapshot().detached)viewer.togg
 for(const b of all('[data-view]'))b.onclick=()=>viewer?.setView(b.dataset.view)
 for(const b of all('[data-color]'))b.onclick=()=>viewer?.setBackground(b.dataset.color)
 $('help').onclick=()=>dialog(t('helpTitle'),
-  ...['helpView','helpPin','helpSend','helpCompare',work.current?.project?'helpProject':'helpStorage'].map(key=>p(t(key))),
+  ...['helpView','helpPin','helpSend','helpCompare',recent&&work.current?.project?'autoHelp':work.current?.project?'helpProject':'helpStorage'].map(key=>p(t(key))),
   row(button(t('ok'),close,'primary')))
 document.addEventListener('keydown',event=>{
   if(event.ctrlKey||event.metaKey||event.altKey||event.repeat||!work.current||work.blocked||$('modal').open||
@@ -517,7 +584,7 @@ initLanguage($('language'),()=>{
 lock()
 try{
   viewer=createViewer($('model'),{onPick:pick,onChange:sync})
-  await boot()
+  await boot(true)
 }catch(e){
   startupError=e
   showStartupStatus()
