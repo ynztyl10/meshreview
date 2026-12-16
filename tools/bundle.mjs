@@ -8,17 +8,9 @@ process.chdir(fileURLToPath(new URL('../',import.meta.url)))
 const pkg=JSON.parse(fs.readFileSync('package.json'))
 const base=pkg.name+'-'+pkg.version
 const core=[
-  'package.json','package-lock.json','pnpm-lock.yaml','LICENSE','THIRD_PARTY.md',
-  'bin/meshreview.mjs','bin/launcher.mjs','bin/runtime.mjs','bin/session.mjs','bin/handoff.mjs',
-  'bin/diagnostics.mjs','bin/messages.mjs','bin/mcp.mjs','bin/bridge.mjs','bin/workspace.mjs','bin/catalog.mjs','bin/project-store.mjs','docs/mcp.md','docs/mcp.en.md',
-  'src/locale.mjs','src/report.mjs','src/errors.mjs','src/error-schema.mjs','src/en.mjs','src/zh.mjs','src/revision.mjs',
-  'src/heatmap.mjs','src/heat-render.mjs','src/heat-worker.mjs',
-  'src/archive.mjs','src/demo.mjs','src/diff.mjs','src/layout.mjs','src/model.mjs',
-  'src/review.mjs','src/server.mjs','src/viewer.mjs','src/visibility.mjs',
-  'web/app.mjs','web/documents.mjs','web/workbench.mjs','web/index.html','web/style.css','web/icons.mjs','web/storage.mjs',
-  'web/dialog.mjs','web/compare.mjs','web/transport.mjs','web/project.mjs','web/language.mjs','web/messages.mjs',
-  'web/heat.mjs','web/agent.mjs',
-  'examples/pocket/parts.json','examples/pocket/pocket.glb','examples/pocket/generate.mjs'
+  'package.json','package-lock.json','pnpm-lock.yaml',
+  ...pkg.files.filter(path=>path!=='README.en.md'),
+  'docs/mcp.md','docs/mcp.en.md','examples/pocket/generate.mjs'
 ]
 const skill=['SKILL.md','agents/openai.yaml'].map(name=>'skills/meshreview/'+name)
 const tests=['agent','errors','history','archive','bridge','demo','diff','handoff','heatmap','layout','mcp','model','review','server','visibility','workbench','locale','project']
