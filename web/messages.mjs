@@ -212,6 +212,13 @@ export const messages = {
     zh: '本机工作台',
     en: 'Local workspace'
   },
+  project: { zh: '本地项目', en: 'Local project' },
+  projectStorage: { zh: '批注保存在项目目录', en: 'Notes are saved in the project folder' },
+  projectSaved: { zh: '已保存到本地项目', en: 'Note saved to the local project' },
+  helpProject: {
+    zh: '批注和图片保存在项目目录。用相同模型、清单和项目目录重新启动即可恢复。打开其他本地文件时使用浏览器存储。发送给 Agent 需要单独确认。',
+    en: 'Notes and images are stored in the project folder. Restart with the same model, manifest and folder to resume. Files opened in the browser use browser storage. Sending to an agent requires separate confirmation.'
+  },
   persistent: {
     zh: '批注保存在此浏览器',
     en: 'Notes are saved in this browser'

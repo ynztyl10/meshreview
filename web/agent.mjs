@@ -5,11 +5,10 @@ import { buildReview } from '/src/review.mjs'
 import { dialog, p, button, row, close } from './dialog.mjs'
 import { describe, t, list } from './language.mjs'
 import { createAgentRequest } from './transport.mjs'
-import { read } from './storage.mjs'
 
 // No capability or polling for ordinary workbenches or browser-picked models.
 // Only an explicit user action sends a frozen snapshot of the current review.
-export function connectAgent(boot, model, { notify, error, comparison }) {
+export function connectAgent(boot, model, { notify, error, comparison, project, storage }) {
   if (!boot || boot.modelSha256 !== model.modelSha256 || boot.manifestSha256 !== model.manifestSha256) return
   const bar = document.getElementById('agent'), send = document.getElementById('send')
   const status = bar.querySelector('span'), tab = document.getElementById('notes-tab')
@@ -127,11 +126,11 @@ export function connectAgent(boot, model, { notify, error, comparison }) {
         // the bridge. Verify the shared revision after preparing the ZIP, at
         // the point of dispatch. A withdrawal sends no local content.
         if (!clear && expected !== undefined) {
-          const latest = await read(model)
-          if ((latest?.revision ?? null) !== expected) throw failure('STALE_REVIEW')
+          const latest = project ? await project.revision() : (await storage.read(model))?.revision ?? null
+          if (latest !== expected) throw failure('STALE_REVIEW')
         }
         if (current !== review || signal.aborted || offline) throw failure('STATE_CHANGED')
-        const next = await (await request('/agent/issues', zip, cursor)).json()
+        const next = await (await request('/agent/issues', zip, cursor, project && !clear ? expected : undefined)).json()
         await update(next)
         if (signal.aborted) return
         notify(clear ? t('withdrawn') : t('submitted'))

@@ -10,7 +10,7 @@ import { createDocuments, saveIssue, deleteIssue } from './documents.mjs'
 // after the viewer or storage has accepted it. Rendering precedes Agent replies.
 /**
  * @param {{storage: import('./documents.mjs').Storage, load(bytes: ArrayBuffer, parts: Snapshot['model']['parts']):Promise<void>,
- *   connect(connection: unknown, model: Snapshot['model']): Session | undefined,
+ *   connect(connection: unknown, model: Snapshot['model'], project: Snapshot['project']): Session | undefined,
  *   render(document: Snapshot, opened: boolean): void, lock(): void}} ports
  */
 export function createWorkbench({ storage, load, connect, render, lock }) {
@@ -52,7 +52,7 @@ export function createWorkbench({ storage, load, connect, render, lock }) {
       agent?.dispose()
       current = next
       selected = active = null
-      agent = connect(input.options.agent, next.model)
+      agent = connect(input.options.agent, next.model, next.project)
       publish()
       return true
     })

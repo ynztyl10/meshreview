@@ -31,7 +31,7 @@ let rows=[],pins=[],urls=[],refURL=null
 const work=createWorkbench({
   storage:db, lock, render,
   load:(bytes,parts)=>viewer.load(bytes,parts),
-  connect:(connection,model)=>connectAgent(connection,model,{notify,error,comparison})
+  connect:(connection,model,project)=>connectAgent(connection,model,{notify,error,comparison,project,storage:db})
 })
 const sampleLabels=new Map([
   ['Body@1','body'],['Cap@1','cap'],['Grip@1','grip'],['Shutter@1','shutter'],
@@ -300,7 +300,7 @@ $('editor').onsubmit=async e=>{
     if(!await work.save(fields,hit=>picture(viewer.capture(),hit)))return
     endEdit()
     $('notes').querySelector('.current')?.scrollIntoView({block:'nearest'})
-    notify(work.current.revision!==undefined?t('saved'):t('tempSaved'))
+    notify(t(work.current.project?'projectSaved':work.current.revision!==undefined?'saved':'tempSaved'))
   }catch(e){error(e)}
 }
 function removeIssue(i){
@@ -402,7 +402,8 @@ function modelLabels(){
     partLabels.set(id,key?t(key):anonymous?t('nodeLabel',{index:nodes[0]}):label||id)
   }
   const explicit=model.explicit
-  $('storage').textContent=t(revision===undefined?'temporary':work.hasTemporary?'otherTemporary':'persistent')
+  $('workspace-label').textContent=t(work.current.project?'project':'local')
+  $('storage').textContent=t(work.current.project?'projectStorage':revision===undefined?'temporary':work.hasTemporary?'otherTemporary':'persistent')
   $('filename').textContent=$('filename').title=model.name
   $('badge').hidden=!sampleBytes
   $('parts-tab').querySelector('span').textContent=t(explicit?'parts':'nodes')
@@ -480,7 +481,7 @@ $('putback').onclick=()=>{for(const id of viewer.snapshot().detached)viewer.togg
 for(const b of all('[data-view]'))b.onclick=()=>viewer?.setView(b.dataset.view)
 for(const b of all('[data-color]'))b.onclick=()=>viewer?.setBackground(b.dataset.color)
 $('help').onclick=()=>dialog(t('helpTitle'),
-  ...['helpView','helpPin','helpSend','helpCompare','helpStorage'].map(key=>p(t(key))),
+  ...['helpView','helpPin','helpSend','helpCompare',work.current?.project?'helpProject':'helpStorage'].map(key=>p(t(key))),
   row(button(t('ok'),close,'primary')))
 document.addEventListener('keydown',event=>{
   if(event.ctrlKey||event.metaKey||event.altKey||event.repeat||!work.current||work.blocked||$('modal').open||

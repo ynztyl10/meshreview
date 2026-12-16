@@ -17,16 +17,19 @@ import { failure } from '../src/errors.mjs'
 export function createDocuments(storage) {
   /** @type {Map<string, ReviewData>} */
   const temporary = new Map()
-  async function read({ options, bytes, manifest }) {
+  /** @param {{options: {name:string, sample?:boolean}, bytes:ArrayBuffer, manifest: ReturnType<typeof import('../src/model.mjs').parseManifest> | null,
+   *   project?: ReturnType<typeof import('./project.mjs').createProjectStorage>}} input */
+  async function read({ options, bytes, manifest, project }) {
     const model = { ...(await inspectModel(bytes, manifest)), name: options.name }
     /** @type {(ReviewData & {revision?: string}) | undefined} */
-    let saved = temporary.get(storage.keyOf(model))
+    let saved = project ? undefined : temporary.get(storage.keyOf(model))
     let revision
     if (!saved) {
       try {
-        saved = await storage.read(model)
+        saved = await (project ?? storage).read(model)
         revision = saved?.revision ?? null
-      } catch {
+      } catch (error) {
+        if (project) throw error
         // Storage may be unavailable in private browsing. Keep validation outside
         // the catch so a corrupt record can never be replaced with an empty one.
       }
@@ -34,6 +37,7 @@ export function createDocuments(storage) {
     return {
       model,
       manifest,
+      project,
       baseBytes: bytes,
       sampleBytes: options.sample ? bytes : null,
       review: saved ? validateReview(saved.review, model) : buildReview(model, []),
@@ -46,7 +50,7 @@ export function createDocuments(storage) {
     const { model, revision } = document
     const data = { review, images }
     if (revision !== undefined) {
-      const next = await storage.write(model, data, revision)
+      const next = await (document.project ?? storage).write(model, data, revision)
       return { ...document, ...data, revision: next }
     }
     const key = storage.keyOf(model)
