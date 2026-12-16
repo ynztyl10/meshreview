@@ -43,8 +43,8 @@ export async function stopDefault() {
 
 export async function openModel(file, parts) {
   const { model } = await readSource(file, parts)
-  const active = (await current()) ?? (await startSession({}))
   const item = await createCatalog().register(model, file, parts)
+  const active = (await current()) ?? (await startSession({}))
   return {
     ok: true,
     url: active.url + '#project=' + item.id,

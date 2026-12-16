@@ -2,7 +2,7 @@
 // lives beside each store, so unrelated projects never rewrite a shared index.
 import { homedir } from 'node:os'
 import { basename, isAbsolute, join, resolve } from 'node:path'
-import { mkdir, lstat, readFile, readdir, rename, unlink, writeFile } from 'node:fs/promises'
+import { mkdir, lstat, readFile, readdir, rename, unlink, utimes, writeFile } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { failure } from '../src/errors.mjs'
 import { readSource } from './handoff.mjs'
@@ -133,11 +133,26 @@ export function createCatalog(root = home()) {
 
   async function reopen(id) {
     try {
-      const { file, parts, name, empty } = await entry(id)
-      const { model, modelBytes, partsBytes } = await readSource(file, parts)
-      if (key(model) !== id) throw unavailable()
+      let { file, parts, name, empty } = await entry(id)
+      const verified = async () => {
+        const source = await readSource(file, parts)
+        if (key(source.model) !== id) throw unavailable()
+        return source
+      }
+      // CLI opens can supersede the pointer, but a retained copy is still usable.
+      const { model, modelBytes, partsBytes } = await verified().catch(() => {
+        const copy = join(base, id, 'model.glb')
+        if (file === copy) throw unavailable()
+        file = copy
+        parts = parts ? join(base, id, 'parts.json') : null
+        return verified()
+      })
       const store = automatic({ ...model, name }, file, parts)
-      if (!(await store.read(false)) && !empty) throw unavailable()
+      if (!(await store.read(false))) {
+        if (!empty) throw unavailable()
+        const now = new Date()
+        await utimes(pointer(id), now, now).catch(() => {})
+      }
       return { modelBytes, partsBytes, store }
     } catch {
       throw unavailable()
