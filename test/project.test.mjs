@@ -11,7 +11,10 @@ import { tmpdir } from 'node:os'
 import { createReviewSession } from '../bin/bridge.mjs'
 import { readSource, readHandoff } from '../bin/handoff.mjs'
 import { openProject } from '../bin/project-store.mjs'
-import { demo } from '../src/server.mjs'
+import { createCatalog } from '../bin/catalog.mjs'
+import { prepareWorkspace } from '../bin/workspace.mjs'
+import { recolorPocket } from '../src/demo.mjs'
+import { createServer, demo } from '../src/server.mjs'
 import { exportZip, importZip } from '../src/archive.mjs'
 import { buildReview } from '../src/review.mjs'
 import { createDocuments } from '../web/documents.mjs'
@@ -226,4 +229,170 @@ test('project failure cannot fall back to a browser or temporary record', async 
   }
   await assert.rejects(docs.read(input), /offline/)
   assert.equal(docs.hasTemporary, false)
+})
+
+test('automatic projects follow model and manifest contents, isolate explicit sessions and support forgetting', async (t) => {
+  const home = await directory(t)
+  const file = home + '.glb',
+    parts = home + '.json'
+  await copyFile(demo.file, file)
+  await copyFile(demo.parts, parts)
+  const old = process.env.MESHREVIEW_HOME
+  process.env.MESHREVIEW_HOME = home
+  t.after(() => {
+    if (old === undefined) delete process.env.MESHREVIEW_HOME
+    else process.env.MESHREVIEW_HOME = old
+  })
+  const catalog = createCatalog()
+  const options = await prepareWorkspace(file, parts)
+  const launch = async (options, file, parts) => {
+    const server = createServer({ file, parts, ...options })
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    t.after(() => server.close())
+    return 'http://127.0.0.1:' + server.address().port + '/'
+  }
+  const first = await connect(await launch(options, file, parts))
+  assert.equal((await first.get()).status, 204)
+  await assert.rejects(readdir(home), { code: 'ENOENT' })
+  assert.deepEqual(await catalog.list(), [])
+  assert.equal((await first.post(legacy, 'none')).status, 204)
+  const [entry] = await catalog.list()
+  assert.equal(entry.name, '相机 review.glb')
+  assert.equal(entry.parts, '相机 review.json')
+  const id = entry.id
+  const moved = home + '-renamed.glb'
+  await fs.rename(file, moved)
+  await assert.rejects(catalog.reopen(id), { code: 'RECENT_UNAVAILABLE' })
+  await writeFile(parts, JSON.stringify(source.manifest, null, 4))
+  const second = await connect(await launch(await prepareWorkspace(moved, parts), moved, parts))
+  assert.deepEqual(Buffer.from(await (await second.get()).arrayBuffer()), legacy)
+  assert.equal((await catalog.list())[0].name, '相机 review-renamed.glb')
+  assert.equal(await catalog.automatic((await readSource(moved)).model, moved).read(), undefined)
+
+  const mcp = await createReviewSession({ file: moved, parts, automatic: true })
+  t.after(mcp.close)
+  const client = await connect(mcp.url)
+  assert.deepEqual(Buffer.from(await (await client.get()).arrayBuffer()), legacy)
+  assert.equal((await fetch(mcp.url + 'recent/list')).status, 404)
+  assert.equal((await mcp.call('list_issues')).data.submission, null)
+  const shared = await client.post(legacy, (await client.get()).headers.get(header), 'agent/issues', {
+    [token]: client.agent.token,
+    'x-meshreview-cursor': '0'
+  })
+  assert.equal(shared.status, 200)
+  const explicit = await prepareWorkspace(moved, parts, home + '-explicit')
+  assert.equal(explicit.recent, undefined)
+  assert.equal((await prepareWorkspace(moved, parts, undefined, { browserOnly: true })).project, undefined)
+
+  const url = await launch(await prepareWorkspace())
+  const { recent, project } = await (await fetch(url + 'boot.json')).json()
+  assert.equal(project, undefined)
+  const call = (path, method = 'GET', secret = recent.token) =>
+    fetch(url + 'recent/' + path, {
+      method,
+      headers: { Origin: new URL(url).origin, [token]: secret }
+    })
+  assert.equal((await call('list', 'GET', client.agent.token)).status, 403)
+  assert.equal((await call('list?path=x')).status, 404)
+  assert.equal((await call(id + '/review')).status, 404)
+  const list = await (await call('list')).json()
+  assert.equal(list.length, 1)
+  assert.ok(!JSON.stringify(list).includes(home))
+  await writeFile(moved, Buffer.from(recolorPocket(source.modelBytes)))
+  assert.equal((await call(id + '/open', 'POST')).status, 400)
+  assert.equal((await call(id + '/review')).status, 404)
+  await copyFile(demo.file, moved)
+  assert.deepEqual(Buffer.from(await (await call(id + '/open', 'POST')).arrayBuffer()), source.modelBytes)
+  assert.deepEqual(await (await call(id + '/parts.json')).json(), source.manifest)
+  const saved = await call(id + '/review')
+  assert.deepEqual(Buffer.from(await saved.arrayBuffer()), legacy)
+  assert.equal((await call(id + '/forget', 'POST')).status, 200)
+  assert.deepEqual(await catalog.list(), [])
+  assert.equal((await call(id + '/open', 'POST')).status, 400)
+  assert.deepEqual(Buffer.from(await (await second.get()).arrayBuffer()), legacy)
+  assert.equal((await catalog.list())[0].id, id)
+  assert.deepEqual(
+    (await readdir(join(home, '..'))).sort(),
+    ['相机 review', '相机 review-explicit', '相机 review-renamed.glb', '相机 review.json'].sort()
+  )
+})
+
+test('the recent list is bounded, skips unknown or damaged metadata and never accepts arbitrary paths', async (t) => {
+  const home = await directory(t),
+    catalog = createCatalog(home)
+  await assert.rejects(catalog.forget('../other'), { code: 'RECENT_UNAVAILABLE' })
+  for (let n = 0; n < 13; n++) {
+    const id = n.toString(16).padStart(64, '0') + '-nodes'
+    const dir = join(home, 'projects', id)
+    await fs.mkdir(dir, { recursive: true })
+    const path = join(dir, 'recent.json')
+    await writeFile(
+      path,
+      n === 12
+        ? 'bad'
+        : JSON.stringify({ version: n === 11 ? 2 : 1, file: join(home, n + '.glb'), parts: null })
+    )
+    await fs.utimes(path, n + 1, n + 1)
+  }
+  const list = await catalog.list()
+  assert.equal(list.length, 10)
+  assert.equal(list[0].name, '10.glb')
+  assert.equal(list.at(-1).name, '1.glb')
+  await catalog.forget(list[0].id)
+  await catalog.forget(list[0].id)
+  assert.equal((await catalog.list()).at(-1).name, '0.glb')
+  const id = 'f'.repeat(64) + '-nodes'
+  await symlink(home, join(home, 'projects', id))
+  await assert.rejects(catalog.forget(id), { code: 'RECENT_UNAVAILABLE' })
+})
+
+test('foreground CLI without a manifest resumes automatically and browser-only stays independent', async (t) => {
+  const home = await directory(t)
+  const launch = async (...args) => {
+    const child = spawn(process.execPath, ['bin/meshreview.mjs', demo.file, '--port', '0', ...args], {
+      env: { ...process.env, MESHREVIEW_HOME: home }
+    })
+    const exit = once(child, 'exit')
+    t.after(() => {
+      child.kill()
+      return exit
+    })
+    const [line] = await Promise.race([once(child.stdout, 'data'), exit])
+    return String(line).trim().split(/\s+/).at(-1)
+  }
+  const { model } = await readSource(demo.file)
+  const body = await exportZip(buildReview(model, []), new Map())
+  const first = await connect(await launch())
+  assert.equal((await first.post(body, 'none')).status, 204)
+  const second = await connect(await launch())
+  assert.deepEqual(await (await second.get()).arrayBuffer(), await body.arrayBuffer())
+  const catalog = createCatalog(home)
+  const [item] = await catalog.list()
+  assert.equal(item.parts, null)
+  assert.equal((await catalog.reopen(item.id)).partsBytes, null)
+  const legacy = await launch('--browser-only')
+  const boot = await (await fetch(legacy + 'boot.json')).json()
+  assert.equal(boot.project, undefined)
+  assert.equal(boot.recent, undefined)
+  assert.equal((await fetch(legacy + 'project/review')).status, 404)
+  assert.equal((await fetch(legacy + 'recent/list')).status, 404)
+})
+
+test('an unavailable recent index does not invalidate committed snapshots', async (t) => {
+  const home = await directory(t)
+  const catalog = createCatalog(home)
+  const store = catalog.automatic(model, demo.file, demo.parts)
+  const dir = join(home, 'projects', store.id)
+  await fs.mkdir(join(dir, 'recent.json'), { recursive: true })
+  const revision = await store.write(legacy, null)
+  assert.equal((await store.read()).revision, revision)
+  assert.deepEqual(await catalog.list(), [])
+  await assert.rejects(catalog.forget(store.id))
+  await fs.rm(join(dir, 'recent.json'), { recursive: true })
+  await store.read()
+  assert.equal((await catalog.list()).length, 1)
+  await fs.rm(join(dir, '.meshreview'), { recursive: true })
+  await assert.rejects(catalog.reopen(store.id), { code: 'RECENT_UNAVAILABLE' })
+  await assert.rejects(createCatalog(demo.file).list(), { code: 'ENOTDIR' })
 })

@@ -8,6 +8,7 @@
     "../src/review.mjs",
     "../src/archive.mjs",
     "../bin/workspace.mjs",
+    "../bin/catalog.mjs",
     "../bin/project-store.mjs",
     "../web/project.mjs",
     "../bin/handoff.mjs",

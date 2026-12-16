@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
-import { readFile, mkdtemp, rm } from 'node:fs/promises'
+import { readFile, mkdtemp, rm, readdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { demo } from '../src/server.mjs'
+import { once } from 'node:events'
+import { prepareWorkspace } from '../bin/workspace.mjs'
+import { createServer, demo } from '../src/server.mjs'
 import { createReviewSession } from '../bin/bridge.mjs'
 
 export async function checkProject(browser) {
@@ -94,5 +96,96 @@ export async function checkProject(browser) {
     await context.close()
     for (const session of sessions) await session.close()
     await rm(project, { recursive: true, force: true })
+  }
+}
+
+export async function checkRecents(browser) {
+  const home = await mkdtemp(join(tmpdir(), 'mr-recents-'))
+  const servers = []
+  const old = process.env.MESHREVIEW_HOME
+  process.env.MESHREVIEW_HOME = home
+  async function launch(file, parts) {
+    const server = createServer({ file, parts, ...(await prepareWorkspace(file, parts)) })
+    servers.push(server)
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    return 'http://127.0.0.1:' + server.address().port + '/'
+  }
+  const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1250, height: 830 } })
+  const errors = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  const visible = (name) => page.getByText(name, { exact: true }).filter({ visible: true }).first()
+  try {
+    const first = await launch(demo.file, demo.parts)
+    await page.goto(first)
+    await visible('Local project').waitFor()
+    // Create an actual legacy record on this origin using the local picker.
+    await page.click('#open')
+    await page.setInputFiles('#glb-file', demo.file)
+    await page.setInputFiles('#parts-file', demo.parts)
+    await page.click('#dialog-body .primary')
+    await visible('Local workspace').waitFor()
+    const encoded = await readFile(new URL('./fixtures/v0.1.0-alpha.3.zip.b64', import.meta.url), 'utf8')
+    await page.setInputFiles('#archive', {
+      name: 'historical.zip',
+      mimeType: 'application/zip',
+      buffer: Buffer.from(encoded, 'base64')
+    })
+    await page.locator('.issue').nth(1).waitFor()
+    assert.deepEqual(await readdir(home), [])
+    await page.reload()
+    await visible('Found notes in this browser').waitFor()
+    await visible('Cancel').click()
+    assert.deepEqual(await readdir(home), [])
+    await page.reload()
+    await visible('Copy to project').click()
+    await page.locator('.issue').nth(1).waitFor()
+    assert.equal(await page.locator('.issue img').count(), 3)
+    assert.equal(
+      await page.evaluate(async () => {
+        const db = await import('/storage.mjs')
+        const { inspectModel, parseManifest } = await import('/src/model.mjs')
+        const m = await inspectModel(
+          await (await fetch('/model.glb')).arrayBuffer(),
+          parseManifest(await (await fetch('/parts.json')).text())
+        )
+        return (await db.read(m)).review.issues.length
+      }),
+      2
+    )
+    const homeUrl = await launch()
+    await page.goto(homeUrl + '?lang=zh')
+    await visible('最近项目').waitFor()
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.locator('.recent-open').waitFor()
+    assert.ok(await page.locator('#dialog-body').evaluate((el) => el.scrollWidth <= el.clientWidth))
+    await page.click('.recent-open')
+    await visible('本地项目').waitFor()
+    await page.click('#notes-tab')
+    await page.locator('.issue').nth(1).waitFor()
+    assert.ok(await page.isHidden('#agent'))
+    await page.reload()
+    await visible('本地项目').waitFor()
+    await page.click('#notes-tab')
+    await page.locator('.issue').nth(1).waitFor()
+    await page.click('#open')
+    await visible('最近项目').click()
+    await visible('移出列表').click()
+    await visible('暂无最近项目').waitFor()
+    await page.goto(first)
+    await visible('Local project').waitFor()
+    await page.click('#notes-tab')
+    await page.locator('.issue').nth(1).waitFor()
+    assert.equal(await page.locator('.issue img').count(), 3)
+    assert.deepEqual(errors, [])
+  } finally {
+    if (old === undefined) delete process.env.MESHREVIEW_HOME
+    else process.env.MESHREVIEW_HOME = old
+    await page.close()
+    for (const server of servers) {
+      server.close()
+      server.closeAllConnections()
+    }
+    await rm(home, { recursive: true, force: true })
   }
 }

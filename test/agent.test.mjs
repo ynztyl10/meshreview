@@ -87,7 +87,10 @@ test('agent launches local model with spaces, verifies readiness and stops only 
     assert.equal(new URL(ready.url).hostname,'127.0.0.1')
     assert.equal(run(cwd,1,'stop','../bad').ok,false)
     assert.equal(run(cwd,1,'start','--port',new URL(ready.url).port).ok,false)
-    assert.equal((await (await fetch(ready.url+'boot.json')).json()).name,name)
+    const boot=await (await fetch(ready.url+'boot.json')).json()
+    assert.equal(boot.name,name)
+    assert.ok(boot.project.automatic)
+    assert.ok(boot.recent.token)
   }finally{assert.equal(run(cwd,0,'stop',ready.session).stopped,true)}
   const saved=run(cwd,0,'start',name,'--parts','parts.json','--port','0','--project','本地项目')
   try{

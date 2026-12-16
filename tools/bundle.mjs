@@ -10,7 +10,7 @@ const base=pkg.name+'-'+pkg.version
 const core=[
   'package.json','package-lock.json','LICENSE','THIRD_PARTY.md',
   'bin/meshreview.mjs','bin/runtime.mjs','bin/session.mjs','bin/handoff.mjs',
-  'bin/diagnostics.mjs','bin/messages.mjs','bin/mcp.mjs','bin/bridge.mjs','bin/workspace.mjs','bin/project-store.mjs','docs/mcp.md','docs/mcp.en.md',
+  'bin/diagnostics.mjs','bin/messages.mjs','bin/mcp.mjs','bin/bridge.mjs','bin/workspace.mjs','bin/catalog.mjs','bin/project-store.mjs','docs/mcp.md','docs/mcp.en.md',
   'src/locale.mjs','src/report.mjs','src/errors.mjs','src/error-schema.mjs','src/en.mjs','src/zh.mjs','src/revision.mjs',
   'src/heatmap.mjs','src/heat-render.mjs','src/heat-worker.mjs',
   'src/archive.mjs','src/demo.mjs','src/diff.mjs','src/layout.mjs','src/model.mjs',

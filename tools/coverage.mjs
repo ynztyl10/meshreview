@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const required = ['src/diff.mjs', 'src/heatmap.mjs', 'bin/bridge.mjs', 'bin/mcp.mjs',
-  'bin/project-store.mjs', 'bin/workspace.mjs',
+  'bin/project-store.mjs', 'bin/workspace.mjs', 'bin/catalog.mjs',
   'web/documents.mjs', 'web/workbench.mjs']
 const tmp = mkdtempSync(join(tmpdir(), 'meshreview-coverage-'))
 try {

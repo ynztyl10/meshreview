@@ -52,7 +52,9 @@ test('only supported server preferences override browser language negotiation', 
 })
 
 test('CLI without a model starts the built-in example on loopback', {timeout:10000}, async t => {
-  const child = spawn(process.execPath, [cli,'--port','0'])
+  const dataHome=mkdtempSync(join(tmpdir(),'mr-empty-'))
+  t.after(()=>rmSync(dataHome,{recursive:true,force:true}))
+  const child = spawn(process.execPath, [cli,'--port','0'],{env:{...process.env,MESHREVIEW_HOME:dataHome}})
   const exit = once(child, 'exit')
   t.after(() => { child.kill(); return exit })
   let log = ''
