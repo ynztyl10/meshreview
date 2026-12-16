@@ -1,6 +1,6 @@
 # MeshReview
 
-[中文](README.md) · [Download the agent Skill](https://github.com/ynztyl10/meshreview/releases/download/v0.2.0-alpha.1/meshreview-0.2.0-alpha.1-skill.zip) · [Release and checksums](https://github.com/ynztyl10/meshreview/releases/tag/v0.2.0-alpha.1) · [MIT](LICENSE)
+[中文](README.md) · [Download the agent Skill](https://github.com/ynztyl10/meshreview/releases/download/v0.2.0-alpha.2/meshreview-0.2.0-alpha.2-skill.zip) · [Release and checksums](https://github.com/ynztyl10/meshreview/releases/tag/v0.2.0-alpha.2) · [MIT](LICENSE)
 
 Ask for a blue lens. Get back a blue lens **and an orange ring**. MeshReview shows both edits from the same angle and flags the ring as outside the scope of the request.
 
@@ -10,7 +10,7 @@ MeshReview is a local GLB review tool for people and coding agents. You can poin
 
 ## 3D heatmaps and MCP
 
-Both the Skill ZIP and source ZIP for v0.2.0-alpha.1 include these features. From the extracted directory containing `bin/meshreview.mjs`, run `node bin/meshreview.mjs start --install` and open the returned URL. Choose **版本对比 → 形变热力图** for the camera example, or **三维热力图** after checking your own revision.
+Both the Skill ZIP and source ZIP for v0.2.0-alpha.2 include these features. From the extracted directory containing `bin/meshreview.mjs`, run `node bin/meshreview.mjs start --install` and open the returned URL. Choose **版本对比 → 形变热力图** for the camera example, or **三维热力图** after checking your own revision.
 
 ![A bulge on the upper right of the locked ring, beside the authorized change to the lens](docs/heatmap.png)
 
@@ -20,7 +20,7 @@ For live review, configure a trusted stdio client to run `node /path/to/meshrevi
 
 ## Give this to an agent
 
-> From https://github.com/ynztyl10/meshreview download the v0.2.0-alpha.1 Skill ZIP, verify it against SHA256SUMS, unpack it and follow SKILL.md. Start MeshReview locally with my GLB and parts manifest. Use the sample if I supplied no model. Check the reported model and part count and send me the local URL.
+> From https://github.com/ynztyl10/meshreview download the v0.2.0-alpha.2 Skill ZIP, verify it against SHA256SUMS, unpack it and follow SKILL.md. Start MeshReview locally with my GLB and parts manifest. Use the sample if I supplied no model. Check the reported model and part count and send me the local URL.
 
 An agent with access to your computer and terminal can also use the [repository instructions](AGENTS.md). The portable ZIP includes the runtime. Keep the extracted folder together.
 
@@ -29,7 +29,7 @@ An agent with access to your computer and terminal can also use the [repository 
 Use Node.js 22+, npm and a browser with WebGL 2.
 
 ```sh
-git clone --depth 1 --branch v0.2.0-alpha.1 https://github.com/ynztyl10/meshreview.git
+git clone --depth 1 --branch v0.2.0-alpha.2 https://github.com/ynztyl10/meshreview.git
 cd meshreview
 node bin/meshreview.mjs start --install
 ```
@@ -42,7 +42,7 @@ Open the returned `url` and keep the `session` value. The first install needs an
 4. Use **导出交接** (export) and share the ZIP with the reviewer. Supply the original model and manifest separately. Notes stay in this browser until you export them. To replay an issue, load the same files, then select **批注 → 导入交接**. Back up existing notes before replacing them.
 5. Click the issue to restore its view and select **版本对比** to compare the revision against that issue.
 
-### Diagnostics in the current source tree
+### Diagnostics
 
 For an invalid port, the CLI writes `{"ok":false,"code":"INVALID_PORT","error":"Specify an integer port between 0 and 65535."}` to stderr with English diagnostics enabled. Branch on `code` and display `error`. Parameterized errors include `args`. Exit status 2 still indicates an out-of-scope change or a result requiring review.
 
