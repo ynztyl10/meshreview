@@ -2,7 +2,7 @@
 // lives beside each store, so unrelated projects never rewrite a shared index.
 import { homedir } from 'node:os'
 import { basename, isAbsolute, join, resolve } from 'node:path'
-import { lstat, readFile, readdir, rename, unlink, writeFile } from 'node:fs/promises'
+import { mkdir, lstat, readFile, readdir, rename, unlink, writeFile } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { failure } from '../src/errors.mjs'
 import { readSource } from './handoff.mjs'
@@ -13,7 +13,7 @@ const valid = /^[a-f0-9]{64}-(?:[a-f0-9]{64}|nodes)$/
 const missing = (error) => error?.code === 'ENOENT'
 const unavailable = () => failure('RECENT_UNAVAILABLE')
 
-function home() {
+export function home() {
   if (process.env.MESHREVIEW_HOME) return resolve(process.env.MESHREVIEW_HOME)
   if (process.platform === 'darwin') return join(homedir(), 'Library', 'Application Support', 'MeshReview')
   if (process.platform === 'win32')
@@ -49,7 +49,14 @@ export function createCatalog(root = home()) {
       (data.parts === null) !== id.endsWith('-nodes')
     )
       throw unavailable()
-    return { id, file: data.file, parts: data.parts, updated: info.mtimeMs }
+    return {
+      id,
+      file: data.file,
+      parts: data.parts,
+      name: data.name || basename(data.file),
+      empty: data.empty === true,
+      updated: info.mtimeMs
+    }
   }
 
   async function list() {
@@ -67,7 +74,7 @@ export function createCatalog(root = home()) {
       if (item)
         rows.push({
           id,
-          name: basename(item.file),
+          name: item.name,
           parts: item.parts && basename(item.parts),
           updated: item.updated
         })
@@ -85,16 +92,16 @@ export function createCatalog(root = home()) {
   function automatic(model, file, parts) {
     const id = key(model),
       dir = join(base, id)
-    const record = JSON.stringify({ version: 1, file: resolve(file), parts: parts ? resolve(parts) : null })
+    const record = { version: 1, file: resolve(file), parts: parts ? resolve(parts) : null, name: model.name }
     let store
     async function current(create = false) {
       if (!store && ((await exists(id)) || create)) store = await openProject(dir, model, { lazy: true })
       return store
     }
-    async function remember() {
+    async function remember(empty = false) {
       const temp = join(dir, '.' + randomUUID() + '.tmp')
       try {
-        await writeFile(temp, record, { flag: 'wx', mode: 0o600 })
+        await writeFile(temp, JSON.stringify({ ...record, empty }), { flag: 'wx', mode: 0o600 })
         await rename(temp, pointer(id))
       } finally {
         await unlink(temp).catch(() => {})
@@ -102,6 +109,11 @@ export function createCatalog(root = home()) {
     }
     return {
       id,
+      async register() {
+        const saved = await (await current(true)).read()
+        await remember(!saved)
+        return { id, name: model.name, parts: parts ? basename(parts) : null }
+      },
       async read(touch = true) {
         const saved = await (await current())?.read()
         if (saved && touch) await remember().catch(() => {})
@@ -121,15 +133,41 @@ export function createCatalog(root = home()) {
 
   async function reopen(id) {
     try {
-      const { file, parts } = await entry(id)
+      const { file, parts, name, empty } = await entry(id)
       const { model, modelBytes, partsBytes } = await readSource(file, parts)
       if (key(model) !== id) throw unavailable()
-      const store = automatic(model, file, parts)
-      if (!(await store.read(false))) throw unavailable()
+      const store = automatic({ ...model, name }, file, parts)
+      if (!(await store.read(false)) && !empty) throw unavailable()
       return { modelBytes, partsBytes, store }
     } catch {
       throw unavailable()
     }
   }
-  return { automatic, list, forget, reopen }
+  async function register(model, file, parts) {
+    return automatic(model, file, parts).register()
+  }
+
+  async function copy(model, modelBytes, partsBytes) {
+    const id = key(model),
+      dir = join(base, id)
+    if (!(await exists(id))) await mkdir(dir, { recursive: true, mode: 0o700 })
+    // Browser filenames are display labels only. Never use one as a path.
+    async function put(name, bytes) {
+      const path = join(dir, name)
+      const temp = join(dir, '.' + randomUUID() + '.tmp')
+      try {
+        await writeFile(temp, bytes, { flag: 'wx', mode: 0o600 })
+        await rename(temp, path)
+      } finally {
+        await unlink(temp).catch(() => {})
+      }
+      return path
+    }
+    const file = await put('model.glb', modelBytes)
+    const parts = partsBytes ? await put('parts.json', partsBytes) : null
+    const store = automatic(model, file, parts)
+    const item = await store.register()
+    return { item, store, partsBytes }
+  }
+  return { automatic, list, forget, reopen, register, copy }
 }

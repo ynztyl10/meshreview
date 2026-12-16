@@ -12,6 +12,8 @@
   },
   "scripts": {
     "start": "node ./bin/meshreview.mjs",
+    "open": "node ./bin/meshreview.mjs open",
+    "meshreview": "node ./bin/meshreview.mjs",
     "test": "node --test test/*.test.mjs",
     "test:coverage": "node tools/coverage.mjs",
     "check:browser": "node test/browser.mjs",
@@ -20,6 +22,7 @@
     "check": "npm --prefix tools run check"
   },
   "files": [
+    "pnpm-lock.yaml",
     "bin/",
     "src/",
     "web/",

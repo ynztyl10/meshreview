@@ -60,6 +60,7 @@ export async function createReviewSession({file, parts, port = 0, root, project:
     if (!(await stat(root)).isDirectory()) throw failure('INVALID_ROOT')
   }
   const {source,project} = await prepareWorkspace(file, parts, directory, {browserOnly:!automatic, mcp:true})
+  if(!source)throw failure('INVALID_MODEL_PATH')
   const {model,manifest} = source
   const {name} = model
   const { modelSha256, manifestSha256 } = model

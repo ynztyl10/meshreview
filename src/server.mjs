@@ -20,9 +20,9 @@ function regular(file) {
 }
 /**
  * @typedef {{boot:{token:string}, handle:(req:http.IncomingMessage,res:http.ServerResponse)=>Promise<void>}} LocalEndpoint
- * @param {{file?:string,parts?:string,agent?:LocalEndpoint,project?:LocalEndpoint,recent?:LocalEndpoint,source?:{modelBytes:Buffer,partsBytes:Buffer|null}}} [options]
+ * @param {{file?:string,parts?:string,home?:string,agent?:LocalEndpoint,project?:LocalEndpoint,recent?:LocalEndpoint,source?:{modelBytes:Buffer,partsBytes:Buffer|null}}} [options]
  */
-export function createServer({file,parts,source,agent,project,recent}={}) {
+export function createServer({file,parts,source,agent,project,recent,home}={}) {
   const assets = new Map()
   function set(url, src) {
     try {
@@ -51,9 +51,11 @@ export function createServer({file,parts,source,agent,project,recent}={}) {
   const addons=path.resolve(three,'../examples/jsm')
   const fallback = !file
   // Project and MCP sessions keep the exact source buffers that were inspected, even when disk files change.
-  set('/model.glb',source?.modelBytes??(file||demo.file))
-  if(parts||fallback)set('/parts.json',source?.partsBytes??(parts||demo.parts))
-  const init = JSON.stringify({name:path.basename(file||demo.file),sample:fallback,
+  if(!home){
+    set('/model.glb',source?.modelBytes??(file||demo.file))
+    if(parts||fallback)set('/parts.json',source?.partsBytes??(parts||demo.parts))
+  }
+  const init = JSON.stringify(home?{home,recent:recent?.boot}:{name:path.basename(file||demo.file),sample:fallback,
     manifest:assets.has('/parts.json'),agent:agent?.boot,project:project?.boot,recent:recent?.boot})
   const server=http.createServer((req,res)=>{
     /** @param {number} status @param {string|Buffer} [msg] */
@@ -83,6 +85,8 @@ export function createServer({file,parts,source,agent,project,recent}={}) {
       return send(200,init)
     }
     let src=assets.get(url)
+    if(home&&url==='/sample.glb')src=demo.file
+    if(home&&url==='/sample.json')src=demo.parts
     // Addons use relative ES module imports. No user-controlled filesystem roots.
     if(/^\/addons\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_.-]+\.js$/.test(url)){
       const dest=path.join(addons,url.slice('/addons/'.length))

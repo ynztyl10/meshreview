@@ -1,5 +1,6 @@
 // Loopback adapters accept fixed operations and opaque project IDs only.
 import { randomBytes } from 'node:crypto'
+import { inspectModel, parseManifest } from '../src/model.mjs'
 import { maxZip } from '../src/archive.mjs'
 import { failure } from '../src/errors.mjs'
 import { demo } from '../src/server.mjs'
@@ -9,11 +10,15 @@ import { createCatalog } from './catalog.mjs'
 import { openProject } from './project-store.mjs'
 
 export async function receiveArchive(req) {
+  return receive(req, maxZip, 'ZIP_TOO_LARGE')
+}
+
+async function receive(req, limit, code) {
   let size = 0
   const chunks = []
   for await (const chunk of req.iterator({ destroyOnReturn: false })) {
     size += chunk.length
-    if (size > maxZip) throw failure('ZIP_TOO_LARGE')
+    if (size > limit) throw failure(code)
     chunks.push(chunk)
   }
   return Buffer.concat(chunks)
@@ -57,6 +62,36 @@ function projectEndpoint(store, path = '/project/review') {
   return { boot, handle, matches: store.matches }
 }
 
+async function copyInput(req, catalog) {
+  const limit = 256 * 1024 ** 2
+  if (Number(req.headers['content-length']) > limit) throw failure('MODEL_COPY_LIMIT')
+  if (req.headers['content-type'] !== 'application/octet-stream') throw failure('MODEL_COPY_FAILED')
+  let name
+  try {
+    name = decodeURIComponent(req.headers['x-model-name'] || '')
+  } catch {
+    throw failure('MODEL_COPY_FAILED')
+  }
+  const size = Number(req.headers['x-manifest-size'])
+  if (
+    !name.toLowerCase().endsWith('.glb') ||
+    name.length > 255 ||
+    /[\\/]/.test(name) ||
+    name.includes('\0') ||
+    !Number.isSafeInteger(size) ||
+    size < 0
+  )
+    throw failure('MODEL_COPY_FAILED')
+  const bytes = await receive(req, limit, 'MODEL_COPY_LIMIT')
+  if (size >= bytes.length) throw failure('MODEL_COPY_FAILED')
+  const parts = size ? bytes.subarray(0, size) : null
+  const manifest = parts ? parseManifest(new TextDecoder().decode(parts)) : null
+  const modelBytes = bytes.subarray(size)
+  const model = { ...(await inspectModel(modelBytes, manifest)), name }
+  // Retaining a small subarray must not keep the entire GLB alive.
+  return catalog.copy(model, modelBytes, parts ? Buffer.from(parts) : null)
+}
+
 // Browsing history is restricted to ordinary workbenches. Bind each opened
 // document separately, so switching one tab never retargets another tab.
 function recentEndpoint(catalog) {
@@ -69,6 +104,11 @@ function recentEndpoint(catalog) {
     }
     try {
       if (req.method === 'GET' && req.url === '/recent/list') return json(200, await catalog.list())
+      if (req.method === 'POST' && req.url === '/recent/copy') {
+        const { item, store, partsBytes } = await copyInput(req, catalog)
+        opened.set(item.id, { partsBytes, project: projectEndpoint(store, '/recent/' + item.id + '/review') })
+        return json(200, item)
+      }
       const match =
         /^\/recent\/([a-f0-9]{64}-(?:[a-f0-9]{64}|nodes))\/(open|forget|parts\.json|review)$/.exec(req.url)
       if (!match) return json(404, {})
@@ -93,6 +133,7 @@ function recentEndpoint(catalog) {
       }
       return json(404, {})
     } catch (error) {
+      req.resume()
       json(400, diagnostic(error))
     }
   }
@@ -100,13 +141,14 @@ function recentEndpoint(catalog) {
 }
 
 export async function prepareWorkspace(file, parts, directory, { browserOnly = false, mcp = false } = {}) {
+  if (!file && directory === undefined && !mcp && !browserOnly)
+    return { home: randomBytes(16).toString('hex'), recent: recentEndpoint(createCatalog()) }
   const source = await readSource(file ?? demo.file, file ? parts : demo.parts)
   if (directory !== undefined)
     return { source, project: projectEndpoint(await openProject(directory, source.model)) }
   if (browserOnly) return { source }
   const catalog = createCatalog()
   const project = file ? projectEndpoint(catalog.automatic(source.model, file, parts)) : undefined
-  if (!mcp && (file || (await catalog.list()).length))
-    return { source, project, recent: recentEndpoint(catalog) }
+  if (!mcp) return { source, project, recent: recentEndpoint(catalog) }
   return { source, project }
 }

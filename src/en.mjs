@@ -123,6 +123,10 @@ export const en = {
     'Invalid project directory or snapshot. Check the backup or choose a new project directory.',
   PUBLISH_BUSY: 'Another revision is being checked.',
   READINESS_FAILED: 'Startup check failed for {0}',
+  NO_BACKGROUND: 'No active background workbench. Stop a foreground server with Ctrl+C.',
+  MODEL_COPY_FAILED: 'Could not store a local copy. Check the files or open in the browser only.',
+  MODEL_COPY_LIMIT:
+    'The model and manifest together exceed 256 MiB. Open in the browser only or use the CLI.',
   RECENT_UNAVAILABLE:
     'Could not reopen this project. Start with the original model and manifest to reconnect them.',
   REFERENCE_FORMAT: 'Choose a PNG, JPEG or WebP file of at most 32 MiB.',
