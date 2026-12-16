@@ -145,7 +145,7 @@ dialog:has(.pair){width:min(940px,94vw)}
 #toast{position:fixed;z-index:20;bottom:76px;left:50%;max-width:min(92vw,570px);transform:translateX(-50%);padding:10px 15px;border-radius:10px;background:#20262ff5;box-shadow:0 8px 24px #0004;border:1px solid #39424f;overflow-wrap:anywhere}
 @keyframes appear{from{opacity:.3;transform:translateY(4px)}to{opacity:1;transform:none}}
 @media(max-width:1000px){#hint{display:none}.bg span{display:none}.topbar{padding:0 10px;gap:2px}.bg{gap:5px;padding-right:9px}.topbar .group button{min-width:26px;padding:3px 5px}}
-@media(max-width:760px){
+@media(max-width:780px){
   body{grid-template-rows:50px minmax(0,1fr) 25px}
   header{padding:0 12px;gap:9px}.brand{font-size:15px;gap:6px}.brand svg{width:23px;height:23px}
   .file{padding-left:10px}.file strong{font-size:11px}#badge,.actions span{display:none}
@@ -217,4 +217,50 @@ dialog:has(.heat){width:min(1100px,96vw)}
   .heat-max{font-size:19px;float:right}
   .heat-list{max-height:200px}
   .heat-head{margin-top:6px}
+}
+
+/* Allow for longer English labels without shrinking the viewer or covering controls. */
+#language{flex:none;cursor:pointer;padding:5px 6px;min-height:32px}
+.actions,.bottom button,.topbar button,#part-footer button,.heat-foot button,#agent button{flex-shrink:0}
+#part-footer button{flex:none}
+#part-tip{white-space:normal}
+#hint{line-height:1.35}
+.heat-key{flex-wrap:wrap}
+.heat-head{flex-wrap:wrap}
+.heat-list{flex:1}
+@media(max-width:1100px){
+  :lang(en) .bg span{display:none}
+  :lang(en) .topbar{gap:2px;padding:0 6px}
+  :lang(en) .topbar .group button{padding:3px 4px;min-width:22px}
+}
+@media(max-width:890px){
+  :lang(en) #views button{font-size:11px}
+  :lang(en) .topbar .group button{padding:3px}
+  :lang(en) .bg{padding-right:4px}
+  header{gap:9px}
+}
+@media(max-width:780px){
+  #language{font-size:12px;padding:3px}
+  .topbar{overflow-x:auto}
+  .topbar .group{flex:none}
+  .heat-list{flex:auto}
+  #info{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+}
+@media(max-width:510px){
+  header{gap:6px;padding:0 8px}
+  .file{display:none}
+  .actions button{padding:4px 7px}
+  :lang(en) #views{gap:0}
+  :lang(en) #views button{font-size:10px}
+  :lang(en) .topbar .group button{padding:2px}
+}
+@media(max-width:370px){
+  .brand{font-size:0;gap:0}
+}
+.file-picker{display:flex;align-items:center;gap:10px}
+.file-picker button{flex:none}
+.file-picker span{overflow-wrap:anywhere}
+@media(max-width:340px){
+  :lang(en) .topbar{padding:0 1px;gap:0}
+  #colors{gap:0}
 }

@@ -1,11 +1,12 @@
 #!/usr/bin/env node
+import { textFor } from './messages.mjs'
 import { failure } from '../src/errors.mjs'
 import { localDiagnostic } from './diagnostics.mjs'
 import { parseArgs } from 'node:util'
 import { runtime } from './runtime.mjs'
 import { startSession, stopSession } from './session.mjs'
 
-const usage=`MeshReview · Local 3D review · Node.js 22+
+const usage=`MeshReview · ${textFor('title')} · Node.js 22+
 
   meshreview start --install [model.glb] [--parts parts.json] [--port 0]
   meshreview mcp [model.glb] [--parts parts.json] [--root revisions] [--port 0] [--install]
@@ -15,11 +16,7 @@ const usage=`MeshReview · Local 3D review · Node.js 22+
   meshreview diff before.glb after.glb [--parts parts.json] [--review notes.zip] [--issue UUID]
   meshreview [model.glb] [--parts parts.json] [--port 4687]
 
-start 在后台运行，返回 JSON 的 url 和 session。省略模型时使用九件相机。
-mcp 提供 stdio 工具。仅在指定 --root 后可从此目录提交修订版供复核。
---install 仅在独立目录缺少依赖时按锁文件安装。只监听本机，不自动打开浏览器。
-review 和 diff 可读原始 ZIP 或 review.json。多条批注做 diff 时请指定单个 UUID。
-0 成功，1 输入或运行错误，2 超出授权或需要复核。`
+${['startHelp','mcpHelp','installHelp','reviewHelp','languageHelp','exits'].map(textFor).join('\n')}`
 
 const print=value=>console.log(JSON.stringify(value,null,2))
 const options={
@@ -76,7 +73,7 @@ async function main(){
 try{await main()}catch(e){
   const payload=localDiagnostic(e)
   if (['CLI_USAGE','INVALID_OPTION'].includes(payload.code)) {
-    payload.error+='\n'+(process.env.MESHREVIEW_LANG==='en' ? 'Run meshreview --help for usage.' : usage)
+    payload.error+='\n'+textFor('usage')
   }
   console.error(JSON.stringify({ok:false,...payload}))
   process.exitCode=1

@@ -1,9 +1,9 @@
 import { failure } from '/src/errors.mjs'
-import { exportZip } from '/src/archive.mjs'
+import { contentDigest, exportZip } from '/src/archive.mjs'
 import { hash } from '/src/diff.mjs'
 import { buildReview } from '/src/review.mjs'
 import { dialog, p, button, row, close } from './dialog.mjs'
-import { describe } from './language.mjs'
+import { describe, t, list } from './language.mjs'
 import { createAgentRequest } from './transport.mjs'
 import { read } from './storage.mjs'
 
@@ -55,11 +55,11 @@ export function connectAgent(boot, model, { notify, error, comparison }) {
     if (signal.aborted) return
     checkOpen?.()
     const active = !!state?.ids.length
-    const matches = active && digest === state.zipSha256
+    const matches = active && !!digest && digest === (state.contentSha256 ?? state.zipSha256)
     send.disabled = !state || pending || offline || (!review.issues.length && !active)
-    send.textContent = pending ? '发送中…' : active ? '管理发送' : '发送给 Agent'
-    status.textContent = offline ? describe(failure('AGENT_DISCONNECTED')) : !active ? 'MCP · 尚未发送' :
-      matches ? '已发送 ' + state.ids.length + ' 条' : 'Agent 持有其他版本'
+    send.textContent = pending ? t('sending') : active ? t('manage') : t('send')
+    status.textContent = offline ? describe(failure('AGENT_DISCONNECTED')) : !active ? t('notSent') :
+      matches ? t('sent',{count:state.ids.length}) : t('different')
     tab.classList.toggle('has-reply', !!matches && !!(state.replies.length || state.revisions.length))
     for (const card of document.querySelectorAll('#notes .issue')) {
       card.querySelector('.responses')?.remove()
@@ -68,10 +68,10 @@ export function connectAgent(boot, model, { notify, error, comparison }) {
       const responses = document.createElement('div')
       responses.className = 'responses'
       for (const reply of state.replies.filter(r => r.id === id)) {
-        responses.append(p('Agent · ' + reply.text))
+        responses.append(p(t('agentReply',{text:reply.text})))
       }
       const revision = state.revisions.find(r => r.id === id)
-      if (revision && !offline) responses.append(button('对比修订版', () => proposal(revision), 'accent'))
+      if (revision && !offline) responses.append(button(t('compareAgent'), () => proposal(revision), 'accent'))
       if (responses.childElementCount) card.append(responses)
     }
   }
@@ -82,19 +82,24 @@ export function connectAgent(boot, model, { notify, error, comparison }) {
     const previous = state
     state = next
     if (previous && previous.submission === next.submission && previous.cursor !== next.cursor) {
-      notify('Agent 已更新，请查看批注')
+      notify(t('agentUpdate'))
     }
     await refresh()
   }
   async function refresh() {
-    const current = review
+    const current = review, files = images
     if (state.ids.length && digest === undefined) {
       try {
-        const zip = await exportZip(current, images)
-        const value = await hash(await zip.arrayBuffer())
-        if (review !== current || signal.aborted) return
+        // Older bridges expose only the checksum of the original Chinese ZIP.
+        let value
+        if (state.contentSha256) value = await contentDigest(current, files)
+        else {
+          const zip = await exportZip(current, files)
+          value = await hash(await zip.arrayBuffer())
+        }
+        if (review !== current || files !== images || signal.aborted) return
         digest = value
-      } catch { if (review === current) digest = null }
+      } catch { if (review === current && files === images) digest = null }
     }
     display()
   }
@@ -129,24 +134,25 @@ export function connectAgent(boot, model, { notify, error, comparison }) {
         const next = await (await request('/agent/issues', zip, cursor)).json()
         await update(next)
         if (signal.aborted) return
-        notify(clear ? '已撤回当前批次' : '已发送至本次 MCP 会话')
+        notify(clear ? t('withdrawn') : t('submitted'))
       } catch (e) { if (!signal.aborted) error(e) }
       finally { pending = false; display() }
     }
-    const list = current.issues.map((issue, n) =>
-      p('#' + (n + 1) + '　' + (issue.allowedIds.length ? '允许修改 ' + issue.allowedIds.join('、') : '只读')))
-    dialog('发送至本次 MCP 会话',
-      p('发送全部已保存的批注、定位、授权、截图和参考图。连接的 Agent 可读取这些内容，其服务商可能在云端处理。'),
-      ...(!boot.canPublish ? [p('当前会话可回复。回传模型需零件清单及启动参数 --root。')] : []),
-      ...(active ? [p('重新发送或撤回将清空本批的回复和修订。Agent 已读取的内容无法收回。','alert')] : []),
-      ...list, row(button('取消', close),
-        ...(active ? [button('撤回本批', () => submit(true), 'danger')] : []),
-        ...(list.length ? [button('确认发送 ' + list.length + ' 条', () => submit(false), 'primary')] : [])))
+    const summary = current.issues.map((issue, n) =>
+      p('#' + (n + 1) + ' · ' + (issue.allowedIds.length ? t('allowed',{ids:list(issue.allowedIds)}) : t('readOnly'))))
+    dialog(t('sendTitle'),
+      p(t('sendInfo')),
+      ...(!boot.canPublish ? [p(t('replyOnly'))] : []),
+      ...(active ? [p(t('resendInfo'),'alert')] : []),
+      ...summary, row(button(t('cancel'), close),
+        ...(active ? [button(t('withdraw'), () => submit(true), 'danger')] : []),
+        ...(summary.length ? [button(t('confirmSend',{count:summary.length}), () => submit(false), 'primary')] : [])))
   }
   send.onclick = confirm
   return {
+    refreshLabels: display,
     sync(next, files, revision) {
-      if (review !== next) digest = undefined
+      if (review !== next || images !== files) digest = undefined
       const first = !review
       review = next
       images = files

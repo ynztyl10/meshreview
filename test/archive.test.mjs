@@ -147,3 +147,19 @@ test('limits apply before processing attachments', async () => {
   const archive = new Blob(Array(129).fill(large))
   await assert.rejects(importZip(archive, model), { code: 'ZIP_INPUT' })
 })
+
+test('English reports round-trip with unchanged review data and require an exact README match', async () => {
+  const archive = await exportZip(review, images, 'en-US')
+  const contents = unzipSync(new Uint8Array(await archive.arrayBuffer()))
+  const md = new TextDecoder().decode(contents['README.md'])
+  assert.match(md, /Read-only\. No changes are authorized/)
+  assert.match(md, /看右侧/)
+  assert.equal(md, toMarkdown(review, 'en'))
+  const legacy = unzipSync(new Uint8Array(await (await exportZip(review, images)).arrayBuffer()))
+  assert.deepEqual(contents['review.json'], legacy['review.json'])
+  assert.deepEqual((await importZip(archive, model)).review, review)
+  const renamed = await importZip(archive, {...model, name:'renamed.glb'})
+  assert.equal(renamed.review.model.name, 'renamed.glb')
+  const forged = { ...contents, 'README.md': Buffer.from(md.replace('No changes', 'All changes')) }
+  await assert.rejects(importZip(pack(forged), model), {code:'ZIP_README'})
+})

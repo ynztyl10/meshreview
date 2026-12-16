@@ -1,7 +1,25 @@
 import assert from 'node:assert/strict'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { exportZip } from '../src/archive.mjs'
 import { recolorPocket } from '../src/demo.mjs'
+
+// Exercise the bridge with the exact same review and an English README.
+// The following browser steps must still show replies and revisions after reload.
+export async function submitEnglishArchive(session, {review, images}) {
+  const {url} = session
+  const {agent} = await (await fetch(url+'boot.json')).json()
+  const {data:previous} = await session.call('list_issues')
+  const response = await fetch(url+'agent/issues', {
+    method:'POST', body:await exportZip(review, images, 'en'),
+    headers:{Origin:new URL(url).origin, 'X-MeshReview-Token':agent.token,
+      'X-MeshReview-Cursor':String(previous.cursor)}
+  })
+  assert.equal(response.status, 200)
+  const next = await response.json()
+  assert.notEqual(next.zipSha256, previous.zipSha256)
+  assert.notEqual(next.submission, previous.submission)
+}
 
 // Both pages share IndexedDB, but changing a local note does not advance the
 // server cursor. Hold the confirmation open while the second page saves.

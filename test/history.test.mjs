@@ -10,10 +10,13 @@ import { exportZip } from '../src/archive.mjs'
 import { recolorPocket } from '../src/demo.mjs'
 import { demo } from '../src/server.mjs'
 
-// Frozen, unmodified exports from f45c05d and 77e0b86 using the same Pocket GLB.
-// Each contains two issues, two screenshots and one reference. Never regenerate
-// these with the current writer: that would mask incompatible format changes.
-for (const tag of ['v0.1.0-alpha.3', 'v0.2.0-alpha.1']) {
+// Frozen exports from f45c05d, 77e0b86 and the original English renderer in
+// e12fa41 (same review as alpha.1). Never regenerate them with the current writer.
+for (const [tag, locale] of [
+  ['v0.1.0-alpha.3', 'zh'],
+  ['v0.2.0-alpha.1', 'zh'],
+  ['report-v1-en', 'en']
+]) {
   test(tag + ' handoff retains its attachments, identity, permissions and CLI exit codes', async (t) => {
     const dir = await mkdtemp(join(tmpdir(), 'mr-history-'))
     t.after(() => rm(dir, { recursive: true, force: true }))
@@ -29,7 +32,14 @@ for (const tag of ['v0.1.0-alpha.3', 'v0.2.0-alpha.1']) {
     assert.deepEqual(review, JSON.parse(await readFile(json, 'utf8')))
     assert.deepEqual((await readHandoff(model, json)).review, review)
     assert.equal(images.size, 3)
-    assert.deepEqual(Buffer.from(await (await exportZip(review, images)).arrayBuffer()), bytes)
+    assert.deepEqual(Buffer.from(await (await exportZip(review, images, locale)).arrayBuffer()), bytes)
+    if (locale === 'en') {
+      const encoded = await readFile(new URL('./fixtures/v0.2.0-alpha.1.zip.b64', import.meta.url), 'utf8')
+      assert.deepEqual(
+        Buffer.from(await (await exportZip(review, images)).arrayBuffer()),
+        Buffer.from(encoded, 'base64')
+      )
+    }
     const [edit, locked] = review.issues
     assert.equal(edit.hit.id, 'Ring@1')
     assert.equal(edit.selectedId, 'Optic@1')

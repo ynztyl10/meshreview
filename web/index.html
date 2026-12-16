@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="dark">
   <link rel="icon" href="data:,">
-  <title>MeshReview · 三维验收台</title>
+  <title data-i18n="title">MeshReview</title>
   <link rel="stylesheet" href="/style.css">
   <script type="importmap">{"imports":{"three":"/three/three.module.js","three/addons/":"/addons/"}}</script>
   <script type="module" src="/app.mjs"></script>
@@ -13,87 +13,88 @@
 <body>
 <header>
   <div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path fill="#96f5db" d="m16 1 13 7.5-13 7.4L3 8.5z"/><path fill="#36baa2" d="m2 10.5 6 3.4v7.5l7 4V32L2 24.5z"/><path fill="#73e8c9" d="m30 10.5-13 7.4V32l6-3.5v-7.4l7-4z"/></svg>MeshReview</div>
-  <div class="file"><strong id="filename">正在载入</strong><span id="badge" hidden>示例</span></div>
+  <div class="file"><strong id="filename"><span data-i18n="opening"></span></strong><span id="badge" hidden><span data-i18n="sample"></span></span></div>
   <div class="actions">
-    <button id="open" aria-label="打开模型" title="打开模型" data-icon="folder"><span>打开模型</span></button>
-    <button id="compare" aria-label="版本对比" title="版本对比" data-icon="compare"><span>版本对比</span></button>
-    <button id="export" class="primary" aria-label="导出交接" title="导出交接" data-icon="export"><span>导出交接</span></button>
+    <button id="open" data-icon="folder" data-i18n="openModel:aria-label openModel:title"><span data-i18n="openModel"></span></button>
+    <button id="compare" data-icon="compare" data-i18n="compare:aria-label compare:title"><span data-i18n="compare"></span></button>
+    <button id="export" class="primary" data-icon="export" data-i18n="export:aria-label export:title"><span data-i18n="export"></span></button>
   </div>
+  <select id="language" data-i18n="language:aria-label language:title"><option value="zh" lang="zh-CN">中文</option><option value="en" lang="en">English</option></select>
 </header>
 <main>
-  <section id="stage" aria-label="模型检视区">
+  <section id="stage" data-i18n="stage:aria-label">
     <div class="topbar">
-      <div id="views" class="group" aria-label="标准视角">
-        <button data-view="iso" title="立体视图" aria-label="立体视图" data-icon="cube" aria-pressed="true"></button>
-        <button data-view="front">正</button><button data-view="back">背</button>
-        <button data-view="left">左</button><button data-view="right">右</button>
-        <button data-view="top">顶</button><button data-view="bottom">底</button>
+      <div id="views" class="group" data-i18n="views:aria-label">
+        <button data-view="iso" data-icon="cube" aria-pressed="true" data-i18n="iso:title iso:aria-label"></button>
+        <button data-view="front"><span data-i18n="front"></span></button><button data-view="back"><span data-i18n="back"></span></button>
+        <button data-view="left"><span data-i18n="left"></span></button><button data-view="right"><span data-i18n="right"></span></button>
+        <button data-view="top"><span data-i18n="top"></span></button><button data-view="bottom"><span data-i18n="bottom"></span></button>
       </div>
       <div class="bg">
-        <span>背景</span>
-        <div id="colors" role="group" aria-label="背景">
-          <button data-color="soft" style="--dot:#c3bab0" title="柔灰" aria-label="柔灰" aria-pressed="true"></button>
-          <button data-color="gray" style="--dot:#888e94" title="中灰" aria-label="中灰"></button>
-          <button data-color="dark" style="--dot:#393e48" title="深色" aria-label="深色"></button>
-          <button data-color="light" style="--dot:#eceff0" title="浅色" aria-label="浅色"></button>
+        <span data-i18n="background"></span>
+        <div id="colors" role="group" data-i18n="background:aria-label">
+          <button data-color="soft" style="--dot:#c3bab0" aria-pressed="true" data-i18n="soft:title soft:aria-label"></button>
+          <button data-color="gray" style="--dot:#888e94" data-i18n="gray:title gray:aria-label"></button>
+          <button data-color="dark" style="--dot:#393e48" data-i18n="dark:title dark:aria-label"></button>
+          <button data-color="light" style="--dot:#eceff0" data-i18n="light:title light:aria-label"></button>
         </div>
       </div>
-      <button id="fit" data-icon="fit" title="适合画面 F" aria-label="适合画面"></button>
-      <button id="reset" data-icon="reset" title="还原模型和视角" aria-label="还原模型和视角"></button>
+      <button id="fit" data-icon="fit" data-shortcut="F" data-i18n="fit:title fit:aria-label"></button>
+      <button id="reset" data-icon="reset" data-i18n="reset:title reset:aria-label"></button>
     </div>
     <div id="viewport">
-      <canvas id="model" aria-label="三维模型，拖动旋转，滚轮缩放"></canvas>
+      <canvas id="model" data-i18n="canvas:aria-label"></canvas>
       <div id="labels"></div><div id="pins"></div>
-      <div id="busy">正在准备模型…</div>
+      <div id="busy"><span data-i18n="preparing"></span></div>
     </div>
     <div class="bottom">
       <div class="group tools">
-        <button id="inspect" data-icon="cursor" aria-pressed="true">检视</button>
-        <button id="pin" data-icon="pin" title="点击模型表面添加批注 P">标记</button>
+        <button id="inspect" data-icon="cursor" aria-pressed="true"><span data-i18n="inspect"></span></button>
+        <button id="pin" data-icon="pin" data-shortcut="P" data-i18n="pinHint:title"><span data-i18n="pin"></span></button>
       </div>
-      <span id="hint">拖动旋转 · 滚轮缩放 · 点选零件拆回</span>
-      <button id="spread" data-icon="grid" aria-pressed="false">全部展开</button>
+      <span id="hint"><span data-i18n="normalHint"></span></span>
+      <button id="spread" data-icon="grid" aria-pressed="false"><span data-i18n="spread"></span></button>
     </div>
   </section>
   <aside id="side">
     <div class="tabs">
-      <button id="parts-tab" aria-pressed="true">零件 <b id="part-count">0</b></button>
-      <button id="notes-tab" aria-pressed="false">批注 <b id="note-count">0</b></button>
+      <button id="parts-tab" aria-pressed="true"><span data-i18n="parts"></span><b id="part-count">0</b></button>
+      <button id="notes-tab" aria-pressed="false"><span data-i18n="notes"></span><b id="note-count">0</b></button>
     </div>
     <div id="parts-panel" class="panel">
-      <div class="summary"><span id="assembly">完整装配</span><button id="putback" class="link" hidden>全部归位</button><span id="count" class="mono"></span></div>
-      <label class="search"><i data-icon="search"></i><input autocomplete="off" id="filter" placeholder="查找零件" aria-label="查找零件" type="search"></label>
+      <div class="summary"><span id="assembly"><span data-i18n="assembled"></span></span><button id="putback" class="link" hidden><span data-i18n="putBack"></span></button><span id="count" class="mono"></span></div>
+      <label class="search"><i data-icon="search"></i><input autocomplete="off" id="filter" type="search" data-i18n="search:placeholder search:aria-label"></label>
       <div id="list" class="rows"></div>
-      <div class="panel-foot" id="part-footer"><span id="part-tip">点选零件拆出，再点一次装回</span><button id="whole" data-icon="plus" hidden>批注此件</button></div>
+      <div class="panel-foot" id="part-footer"><span id="part-tip"><span data-i18n="partTip"></span></span><button id="whole" data-icon="plus" hidden><span data-i18n="whole"></span></button></div>
     </div>
     <div id="notes-panel" class="panel" hidden>
-      <div id="agent" hidden><span role="status"></span><button id="send" class="accent">发送给 Agent</button></div>
+      <div id="agent" hidden><span role="status"></span><button id="send" class="accent"><span data-i18n="send"></span></button></div>
       <div id="notes" class="rows"></div>
-      <div class="panel-foot"><button id="import" data-icon="import">导入交接</button><button id="add" data-icon="pin" class="accent">新增标记</button></div>
+      <div class="panel-foot"><button id="import" data-icon="import"><span data-i18n="import"></span></button><button id="add" data-icon="pin" class="accent"><span data-i18n="addPin"></span></button></div>
     </div>
-    <form id="editor" class="panel" hidden>
+    <form id="editor" novalidate class="panel" hidden>
       <div class="editor-body">
-        <h2 id="edit-title">新批注</h2>
+        <h2 id="edit-title"><span data-i18n="newNote"></span></h2>
         <div id="target"></div>
-        <label for="note">修改说明</label>
-        <textarea id="note" rows="4" maxlength="4000" placeholder="这里需要怎么改？" required></textarea>
+        <label for="note"><span data-i18n="instructions"></span></label>
+        <textarea id="note" rows="4" maxlength="4000" required data-i18n="prompt:placeholder"></textarea>
         <div class="ref">
-          <img alt="参考图" id="ref-image" hidden>
-          <button type="button" id="attach" class="link" data-icon="image">添加参考图</button>
-          <button type="button" id="remove-ref" class="link" hidden>移除</button>
+          <img id="ref-image" hidden data-i18n="reference:alt">
+          <button type="button" id="attach" class="link" data-icon="image"><span data-i18n="attach"></span></button>
+          <button type="button" id="remove-ref" class="link" hidden><span data-i18n="remove"></span></button>
         </div>
-        <div class="allow-head">允许修改 <span id="allow-count"></span></div>
-        <p class="muted">只授权勾选的零件，其余锁定。留空时仅供检视。</p>
+        <div class="allow-head"><span data-i18n="editable"></span><span id="allow-count"></span></div>
+        <p class="muted"><span data-i18n="permissionsHint"></span></p>
         <div id="allow-list"></div>
       </div>
-      <div class="panel-foot"><button type="button" id="cancel">取消</button><button type="submit" class="primary" id="save" data-icon="check">保存批注</button></div>
+      <div class="panel-foot"><button type="button" id="cancel"><span data-i18n="cancel"></span></button><button type="submit" class="primary" id="save" data-icon="check"><span data-i18n="save"></span></button></div>
     </form>
   </aside>
 </main>
-<footer><span><i></i>本机工作台</span><span class="divider"></span><span id="info"></span><span class="footer-right" id="storage">批注保存在此浏览器</span><button id="help" title="使用帮助" aria-label="使用帮助" data-icon="help"></button></footer>
-<dialog id="modal"><div class="dialog-top"><h2 id="dialog-title"></h2><button id="close" title="关闭" aria-label="关闭" data-icon="x"></button></div><div id="dialog-body"></div></dialog>
+<footer><span><i></i><span data-i18n="local"></span></span><span class="divider"></span><span id="info"></span><span class="footer-right" id="storage"><span data-i18n="persistent"></span></span><button id="help" data-icon="help" data-i18n="help:title help:aria-label"></button></footer>
+<dialog id="modal"><div class="dialog-top"><h2 id="dialog-title"></h2><button id="close" data-icon="x" data-i18n="close:title close:aria-label"></button></div><div id="dialog-body"></div></dialog>
 <input type="file" id="reference" accept="image/jpeg,image/png,image/webp" hidden>
 <input type="file" id="archive" accept=".zip" hidden>
 <div id="toast" role="status" hidden></div>
-<noscript>请使用启用了 JavaScript 和 WebGL 2 的桌面浏览器。</noscript>
+<noscript>请启用 JavaScript 和 WebGL 2。 / Enable JavaScript and WebGL 2.</noscript>
 </body></html>

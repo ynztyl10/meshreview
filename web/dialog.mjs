@@ -1,3 +1,4 @@
+import { t } from './language.mjs'
 const $ = (id) => document.getElementById(id)
 function el(tag, cls = '', ...contents) {
   const item = document.createElement(tag)
@@ -42,6 +43,20 @@ function fileInput(accept, id) {
 }
 function field(title, input) {
   const label = el('label', '', title)
+  if (input.type === 'file') {
+    input.hidden = true
+    const choose = button(t('chooseFile'), () => input.click())
+    choose.id = input.id + '-choose'
+    const name = el('span', 'muted', t('noFile'))
+    name.id = input.id + '-name'
+    name.setAttribute('aria-live', 'polite')
+    choose.setAttribute('aria-describedby', name.id)
+    input.onchange = () => {
+      name.textContent = input.files[0]?.name || t('noFile')
+    }
+    label.htmlFor = choose.id
+    return [label, el('div', 'file-picker', choose, name, input)]
+  }
   label.htmlFor = input.id
   return [label, input]
 }

@@ -3,7 +3,7 @@ import { createDocuments, saveIssue, deleteIssue } from './documents.mjs'
 /**
  * @typedef {Awaited<ReturnType<ReturnType<typeof createDocuments>['read']>>} Snapshot
  * @typedef {{sync(review: Snapshot['review'], images: Snapshot['images'], revision: Snapshot['revision']):void,
- *   dispose():void}} Session
+ *   refreshLabels():void, dispose():void}} Session
  */
 
 // The workbench owns a single committed document. Only publish a new snapshot
@@ -137,6 +137,9 @@ export function createWorkbench({ storage, load, connect, render, lock }) {
   }
 
   return {
+    refreshSessionLabels() {
+      agent?.refreshLabels()
+    },
     open,
     select,
     edit,
