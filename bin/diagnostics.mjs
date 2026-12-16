@@ -1,3 +1,4 @@
+import { textFor } from './messages.mjs'
 import { errorPayload, failure } from '../src/errors.mjs'
 
 // Preserve native fs codes for internal callers. Only the role crosses the boundary.
@@ -33,7 +34,10 @@ export function diagnostic(error) {
 export function localDiagnostic(error) {
   if (error instanceof Error && 'code' in error && typeof error.code === 'string') {
     if (error.code.startsWith('ERR_PARSE_ARGS_')) {
-      return { code: error.code, error: error.message }
+      return {
+        code: error.code,
+        error: textFor(error.code === 'ERR_PARSE_ARGS_UNKNOWN_OPTION' ? 'unknownOption' : 'invalidValue')
+      }
     }
   }
   return diagnostic(error)

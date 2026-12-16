@@ -1,3 +1,4 @@
+import { languageOf } from './locale.mjs'
 import { errorSchema } from './error-schema.mjs'
 import { en } from './en.mjs'
 import { zh } from './zh.mjs'
@@ -6,6 +7,18 @@ import { zh } from './zh.mjs'
 /** @typedef {string | number} Parameter */
 
 const maxLength = 256
+// Localize known display values only. Protocol arguments keep their original identifiers.
+const inputs = new Map([
+  ['baseModel', { zh: '原始模型', en: 'the original model' }],
+  ['revisionModel', { zh: '修订版模型', en: 'the revised model' }],
+  ['manifest', { zh: '零件清单', en: 'the parts manifest' }],
+  ['review', { zh: '批注文件', en: 'the review file' }]
+])
+const typesZh = new Map([
+  ['string', '字符串'],
+  ['boolean', '布尔值'],
+  ['integer', '整数']
+])
 
 /** @param {unknown} code @returns {code is ErrorCode} */
 function known(code) {
@@ -30,8 +43,14 @@ function bounded(value) {
 
 /** @param {ErrorCode} code @param {Parameter[]} args @param {string} language */
 function format(code, args, language) {
-  const template = (language === 'en' ? en : zh)[code]
-  return template.replace(/\{(\d+)\}/g, (_, index) => String(args[index]))
+  const locale = languageOf(language)
+  const template = (locale === 'en' ? en : zh)[code]
+  return template.replace(/\{(\d+)\}/g, (_, index) => {
+    const value = String(args[index])
+    if (code === 'INPUT_READ_FAILED' && index === '0') return inputs.get(value)?.[locale] ?? value
+    if (code === 'ARGUMENT_TYPE' && index === '1' && locale === 'zh') return typesZh.get(value) ?? value
+    return value
+  })
 }
 
 export class MeshReviewError extends Error {

@@ -106,14 +106,14 @@ function attachments(review) {
   return review.issues.flatMap(i => i.reference ? [i.image, i.reference] : [i.image])
 }
 
-export async function exportZip(review, images) {
+export async function exportZip(review, images, language = 'zh') {
   const clean = validateReview(review, review.model)
   const paths = attachments(clean)
   // Pin immutable blobs before the first await, even if a comment is edited mid-export.
   const sources = new Map(paths.map(path => [path, images.get(path)]))
   const files = {
     'review.json': encoder.encode(JSON.stringify(clean, null, 2)),
-    'README.md': encoder.encode(toMarkdown(clean))
+    'README.md': encoder.encode(toMarkdown(clean, language))
   }
   // Stored size includes both ASCII filenames and the end record.
   const overhead = name => 76 + name.length * 2
@@ -147,7 +147,8 @@ export async function importZip(file, model) {
   const paths = attachments(review)
   check(files.size === required.length + paths.length && paths.every(name => files.has(name)), 'ZIP_ATTACHMENTS')
   // The same model may have been renamed locally. Its report uses the original name.
-  check(decoder.decode(files.get('README.md')) === toMarkdown(payload), 'ZIP_README')
+  const report = decoder.decode(files.get('README.md'))
+  check(report === toMarkdown(payload) || report === toMarkdown(payload, 'en'), 'ZIP_README')
   const images = new Map()
   for (const path of paths) images.set(path, await png(files.get(path)))
   return { review, images }
