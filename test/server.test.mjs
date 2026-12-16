@@ -37,6 +37,20 @@ function get(port, path, headers = {}, method = 'GET') {
   })
 }
 
+test('only supported server preferences override browser language negotiation', async t => {
+  const original = process.env.MESHREVIEW_LANG
+  try {
+    for (const [value, expected] of [['fr-FR', undefined], ['bad tag', undefined], ['en_GB', 'en'], ['zh-CN', 'zh']]) {
+      process.env.MESHREVIEW_LANG = value
+      const home = await get(await serve(t), '/')
+      assert.equal(home.body.toString().match(/<html data-language="([^"]+)"/)?.[1], expected, value)
+    }
+  } finally {
+    if (original === undefined) delete process.env.MESHREVIEW_LANG
+    else process.env.MESHREVIEW_LANG = original
+  }
+})
+
 test('CLI without a model starts the built-in example on loopback', {timeout:10000}, async t => {
   const child = spawn(process.execPath, [cli,'--port','0'])
   const exit = once(child, 'exit')

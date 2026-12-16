@@ -67,8 +67,11 @@ export async function checkLanguages(browser, url) {
       await visible('Export 1 note')
       const pending = page.waitForEvent('download')
       await click(label)
-      const file = await (await pending).path()
-      return unzipSync(await readFile(file))
+      const download = await pending
+      const expected =
+        label === 'Legacy ZIP' ? /^meshreview-[a-f0-9]{8}\.zip$/ : /^meshreview-[a-f0-9]{8}-en\.zip$/
+      assert.match(download.suggestedFilename(), expected)
+      return unzipSync(await readFile(await download.path()))
     }
     const en = await report('Download ZIP')
     const zh = await report('Legacy ZIP')
@@ -95,6 +98,15 @@ export async function checkLanguages(browser, url) {
     assert.equal(await page.evaluate(() => document.body.scrollWidth), 390)
     await page.click('#notes-tab')
     await visible('Keep {count} $&')
+    // A startup error remains actionable when the user changes language.
+    await page.route('**/model.glb', (route) => route.fulfill({ status: 200, body: Buffer.alloc(0) }))
+    await page.reload()
+    const busy = page.locator('#busy')
+    await busy.filter({ hasText: 'Select a complete GLB 2.0 file.' }).waitFor()
+    await lang('zh')
+    assert.equal(await busy.innerText(), '请选择完整的 GLB 2.0 文件')
+    await lang('en')
+    assert.equal(await busy.innerText(), 'Select a complete GLB 2.0 file.')
     assert.deepEqual(errors, [])
   } finally {
     await page.close()

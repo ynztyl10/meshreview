@@ -1,4 +1,4 @@
-import { languageOf } from './locale.mjs'
+import { supportedLanguage } from './locale.mjs'
 import { failure } from './errors.mjs'
 import http from 'node:http'
 import fs from 'node:fs'
@@ -39,10 +39,10 @@ export function createServer({file,parts,agent}={}) {
     'dialog.mjs','compare.mjs','transport.mjs','language.mjs','messages.mjs']){
     set(name==='index.html'?'/':'/'+name,path.join(root,'web',name))
   }
-  const locale = process.env.MESHREVIEW_LANG
+  const locale = supportedLanguage(process.env.MESHREVIEW_LANG)
   if (locale) {
     const template = fs.readFileSync(path.join(root,'web/index.html'),'utf8')
-    set('/', Buffer.from(template.replace('<html ', '<html data-language="'+languageOf(locale)+'" ')))
+    set('/', Buffer.from(template.replace('<html ', '<html data-language="'+locale+'" ')))
   }
   for(const name of fs.readdirSync(path.join(root,'src'))){
     if (/^[a-z-]+\.mjs$/.test(name) && name!=='server.mjs') set('/src/'+name,path.join(root,'src',name))

@@ -1,19 +1,28 @@
 /** @typedef {'zh'|'en'} Language */
 /** @typedef {{zh:string, en:string | [string,string]}} Message */
 
-/** Return the first supported language. The CLI and legacy reports default to Chinese.
+/** Normalize one preference without overriding lower-priority choices.
+ * @param {unknown} choice
+ * @returns {Language | undefined}
+ */
+export function supportedLanguage(choice) {
+  if (typeof choice !== 'string') return
+  try {
+    const { language } = new Intl.Locale(choice.trim().replaceAll('_', '-'))
+    if (language === 'zh' || language === 'en') return language
+  } catch {
+    /* Ignore malformed preferences and try the next one. */
+  }
+}
+
+/** Apply the Chinese default only after exhausting all preferences.
  * @param {unknown[]} choices
  * @returns {Language}
  */
 export function languageOf(...choices) {
   for (const choice of choices) {
-    if (typeof choice !== 'string') continue
-    try {
-      const { language } = new Intl.Locale(choice.trim().replaceAll('_', '-'))
-      if (language === 'zh' || language === 'en') return language
-    } catch {
-      /* Ignore malformed preferences and try the next one. */
-    }
+    const language = supportedLanguage(choice)
+    if (language) return language
   }
   return 'zh'
 }

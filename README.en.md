@@ -56,7 +56,7 @@ Choose **English** or **中文** in the upper right. Switching languages keeps t
 
 Set `MESHREVIEW_LANG=en` in the CLI or MCP process for English help, diagnostics, instructions and tool descriptions. Both default to Chinese. Regional tags such as `en-US` and `zh-CN` work too. Custom labels, notes, replies and protocol fields stay as supplied.
 
-Copied Markdown and the report in **Download ZIP** use the workbench language. Choose **Legacy ZIP** when sharing with v0.2.0-alpha.2 or earlier. Those versions require a Chinese report. The current reader accepts both languages. Live agent submissions retain the original format, so changing languages leaves the sent batch intact.
+Copied Markdown and the report in **Download ZIP** use the workbench language. Choose **Legacy ZIP** when sharing with v0.2.0-alpha.2 or earlier. Those versions require a Chinese report. English archives end in `-en.zip`. Legacy archives keep the original filename. The current reader accepts both languages. Live agent submissions retain the original format, so changing languages leaves the sent batch intact.
 
 ## Review your own files
 

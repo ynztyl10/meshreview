@@ -26,7 +26,7 @@ function error(e){
   else notify(describe(e))
 }
 
-let viewer,marking=false,expanded=null
+let viewer,startupError,marking=false,expanded=null
 let rows=[],pins=[],urls=[],refURL=null
 const work=createWorkbench({
   storage:db, lock, render,
@@ -64,7 +64,7 @@ function lock(){
   $('busy').hidden=!work.loading&&!!model
   if(work.loading)$('busy').textContent=t('loading')
   else if(model)sync()
-  else $('busy').textContent=t('chooseOther')
+  else showStartupStatus()
 }
 function mode(mark){
   marking=mark
@@ -343,7 +343,9 @@ function exportReview(){
       try{
         const blob=await exportZip(review,images,locale)
         if(!zip.isConnected||!$('modal').open)return
-        download('meshreview-'+model.modelSha256.slice(0,8)+'.zip',blob)
+        // Preserve the historical filename for ZIPs that old readers accept.
+        const suffix=locale==='en'?'-en.zip':'.zip'
+        download('meshreview-'+model.modelSha256.slice(0,8)+suffix,blob)
         close()
       }catch(e){if(zip.isConnected&&$('modal').open)error(e)}
       finally{zip.disabled=false}
@@ -413,6 +415,7 @@ function modelLabels(){
 }
 function render({revision},opened){
   if(opened){
+    startupError=undefined
     modelLabels()
     if(revision===undefined)notify(t('storageFailed'))
     expanded=null
@@ -424,9 +427,20 @@ function render({revision},opened){
   }
   renderNotes()
 }
+function showStartupStatus(){
+  if(!startupError){
+    $('busy').textContent=t('chooseOther')
+    return
+  }
+  const detail=describe(startupError)
+  $('busy').textContent=viewer?detail:t('startupFailed')+' '+detail
+}
 async function boot(){
   try{await work.open(loadWorkbench)}
-  catch(e){error(e);if(!work.current)$('busy').textContent=describe(e)}
+  catch(e){
+    error(e)
+    if(!work.current){startupError=e;showStartupStatus()}
+  }
 }
 function onFile(id,action){
   $(id).onchange=async event=>{
@@ -481,7 +495,7 @@ window.addEventListener('beforeunload',event=>{
 initLanguage($('language'),()=>{
   $('toast').hidden=true
   if(!work.current){
-    $('busy').textContent=viewer?t('chooseOther'):t('startupFailed')
+    showStartupStatus()
     return
   }
   const scroll=$('list').scrollTop
@@ -504,6 +518,7 @@ try{
   viewer=createViewer($('model'),{onPick:pick,onChange:sync})
   await boot()
 }catch(e){
-  $('busy').textContent=t('startupFailed')+' '+describe(e)
+  startupError=e
+  showStartupStatus()
   $('open').disabled=true
 }

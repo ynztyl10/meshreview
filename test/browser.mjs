@@ -13,9 +13,12 @@ import { hash } from '../src/diff.mjs'
 import { stalePreview } from './browser-preview.mjs'
 import { checkLanguages } from './browser-language.mjs'
 import { workbenchRaces } from './browser-state.mjs'
-import { staleTab, replaceRevision, disconnectedEdit, sendAcrossDisconnect } from './browser-agent.mjs'
+import { submitEnglishArchive, staleTab, replaceRevision, disconnectedEdit, sendAcrossDisconnect } from './browser-agent.mjs'
 
 const { chromium }=await import(process.env.PLAYWRIGHT_MODULE||'playwright')
+// The browser scenarios exercise navigator preferences on fresh origins.
+// Environment overrides are covered separately in server.test.mjs.
+delete process.env.MESHREVIEW_LANG
 const server=createServer()
 const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH||undefined,
   args:['--enable-webgl','--ignore-gpu-blocklist','--enable-unsafe-swiftshader']})
@@ -319,6 +322,7 @@ try{
     assert.equal((await call('list_issues')).issues.length,0)
     await staleTab(live,session,one.file)
     await sendAcrossDisconnect(live)
+    await submitEnglishArchive(session,one)
     const {submission,issues:[{id}]}=await call('list_issues')
     assert.equal(id,one.review.issues[0].id)
     await call('reply_issue',{id,submission,text:'请检视镜片中心。'})
