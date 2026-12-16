@@ -396,3 +396,67 @@ test('an unavailable recent index does not invalidate committed snapshots', asyn
   await assert.rejects(catalog.reopen(store.id), { code: 'RECENT_UNAVAILABLE' })
   await assert.rejects(createCatalog(demo.file).list(), { code: 'ENOTDIR' })
 })
+
+test('the home workbench verifies selected files, stores only named copies and resumes by content', async (t) => {
+  const root = await directory(t)
+  const previous = process.env.MESHREVIEW_HOME
+  process.env.MESHREVIEW_HOME = root
+  t.after(() => {
+    if (previous === undefined) delete process.env.MESHREVIEW_HOME
+    else process.env.MESHREVIEW_HOME = previous
+  })
+  const workspace = await prepareWorkspace()
+  assert.equal(workspace.source, undefined)
+  const server = createServer(workspace)
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => server.close())
+  const origin = 'http://127.0.0.1:' + server.address().port
+  const headers = { Origin: origin, [token]: workspace.recent.boot.token }
+  const query = (path, method = 'GET', body, more) =>
+    fetch(origin + '/recent/' + path, { method, headers: { ...headers, ...more }, body })
+  const payload = Buffer.concat([source.partsBytes, source.modelBytes])
+  const copy = (body = payload, extra = {}) =>
+    query('copy', 'POST', body, {
+      'x-model-name': encodeURIComponent('相机 demo.glb'),
+      'x-manifest-size': String(source.partsBytes.length),
+      'Content-Type': 'application/octet-stream',
+      ...extra
+    })
+  for (const overrides of [
+    { 'x-model-name': '..%2Fcamera.glb' },
+    { 'x-model-name': '%zz' },
+    { 'x-model-name': '' },
+    { 'x-model-name': 'photo.txt' },
+    { 'x-manifest-size': 'abc' },
+    { 'x-manifest-size': '-1' },
+    { 'x-manifest-size': payload.length },
+    { 'Content-Type': 'text/plain' }
+  ]) {
+    assert.equal((await copy(payload, overrides)).status, 400)
+  }
+  assert.equal((await copy(Buffer.from('broken'), { 'x-manifest-size': '0' })).status, 400)
+  assert.equal((await copy(payload, { [token]: 'wrong' })).status, 403)
+  assert.deepEqual(await (await query('list')).json(), [])
+  const { id, name } = await (await copy()).json()
+  assert.equal(name, '相机 demo.glb')
+  assert.equal((await query(id + '/review')).status, 204)
+  assert.equal(
+    (await query(id + '/review', 'POST', english, { [header]: 'none', 'Content-Type': 'application/zip' }))
+      .status,
+    204
+  )
+  const catalog = createCatalog()
+  const restored = await catalog.reopen(id)
+  assert.deepEqual(restored.modelBytes, source.modelBytes)
+  assert.deepEqual(restored.partsBytes, source.partsBytes)
+  assert.deepEqual((await restored.store.read()).bytes, english)
+  const node = await (await copy(source.modelBytes, { 'x-manifest-size': '0' })).json()
+  assert.notEqual(node.id, id)
+  assert.equal((await query(node.id + '/parts.json')).status, 404)
+  assert.equal((await catalog.reopen(node.id)).partsBytes, null)
+  assert.equal((await query(id + '/review')).status, 200)
+  assert.equal((await query(node.id + '/review')).status, 204)
+  assert.equal((await catalog.register(model, demo.file, demo.parts)).id, id)
+  assert.deepEqual((await catalog.automatic(model, demo.file, demo.parts).read()).bytes, english)
+})

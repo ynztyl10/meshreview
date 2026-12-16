@@ -10,7 +10,7 @@ import { hash } from '../src/diff.mjs'
 
 const cli=fileURLToPath(new URL('../bin/meshreview.mjs',import.meta.url))
 function run(cwd,code,...args){
-  const r=spawnSync(process.execPath,[cli,...args],{cwd,encoding:'utf8',timeout:15000})
+  const r=spawnSync(process.execPath,[cli,...args],{cwd,env:{...process.env,MESHREVIEW_HOME:join(cwd,'data')},encoding:'utf8',timeout:15000})
   assert.equal(r.status,code,r.error?.message||r.stderr||r.stdout)
   return JSON.parse(code===1?r.stderr:r.stdout)
 }
@@ -100,4 +100,16 @@ test('agent launches local model with spaces, verifies readiness and stops only 
     assert.equal((await fetch(saved.url+'project/review',{headers})).status,204)
   }finally{assert.equal(run(cwd,0,'stop',saved.session).stopped,true)}
   assert.equal(run(cwd,1,'start','missing.glb').ok,false)
+  const home=run(cwd,0,'start','--port','0')
+  try{
+    assert.equal(home.mode,'home')
+    assert.equal(home.sample,false)
+    const opened=run(cwd,0,'open',name,'--parts','parts.json')
+    assert.equal(opened.session,home.session)
+    assert.equal(opened.name,name)
+    assert.ok(opened.url.startsWith(home.url+'#project='))
+  }finally{assert.equal(run(cwd,0,'stop').stopped,true)}
+  assert.equal(run(cwd,1,'stop').code,'NO_BACKGROUND')
+  const auto=run(cwd,0,'open',name)
+  try{assert.ok(auto.session)}finally{assert.equal(run(cwd,0,'stop',auto.session).stopped,true)}
 })

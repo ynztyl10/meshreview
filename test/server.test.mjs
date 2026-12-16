@@ -51,7 +51,7 @@ test('only supported server preferences override browser language negotiation', 
   }
 })
 
-test('CLI without a model starts the built-in example on loopback', {timeout:10000}, async t => {
+test('CLI without a model serves an independent workbench with an on-demand example', {timeout:10000}, async t => {
   const dataHome=mkdtempSync(join(tmpdir(),'mr-empty-'))
   t.after(()=>rmSync(dataHome,{recursive:true,force:true}))
   const child = spawn(process.execPath, [cli,'--port','0'],{env:{...process.env,MESHREVIEW_HOME:dataHome}})
@@ -62,10 +62,23 @@ test('CLI without a model starts the built-in example on loopback', {timeout:100
   const [line] = await Promise.race([once(child.stdout, 'data'), exit])
   assert.match(String(line), /http:\/\/127\.0\.0\.1:\d+\//, log)
   const port = Number(new URL(String(line).trim().split(/\s+/).at(-1)).port)
-  assert.deepEqual(JSON.parse((await get(port,'/boot.json')).body), {name:'pocket.glb', sample:true, manifest:true})
+  const boot=JSON.parse((await get(port,'/boot.json')).body)
+  assert.ok(boot.home&&boot.recent.token)
+  assert.equal(boot.sample,undefined)
+  const run=(...args)=>spawnSync(process.execPath,[cli,...args],{encoding:'utf8',env:{...process.env,MESHREVIEW_HOME:dataHome},timeout:4000})
+  const opened=run('open',demo.file,'--parts',demo.parts)
+  assert.equal(opened.status,0,opened.stderr)
+  const result=JSON.parse(opened.stdout)
+  assert.equal(result.session,undefined)
+  assert.ok(result.url.startsWith('http://127.0.0.1:'+port+'/#project='))
+  assert.equal(JSON.parse(run('stop').stderr).code,'NO_BACKGROUND')
+  assert.equal(run('open',join(dataHome,'absent.glb')).status,1)
+  assert.equal((await get(port,'/boot.json')).status,200)
+  assert.equal((await get(port,'/model.glb')).status,404)
+  assert.equal((await get(port,'/parts.json')).status,404)
   assert.equal((await get(port,'/project/review')).status,404)
-  assert.deepEqual((await get(port,'/model.glb')).body, readFileSync(demo.file))
-  assert.deepEqual((await get(port,'/parts.json')).body, readFileSync(demo.parts))
+  assert.deepEqual((await get(port,'/sample.glb')).body, readFileSync(demo.file))
+  assert.deepEqual((await get(port,'/sample.json')).body, readFileSync(demo.parts))
   const home = await get(port,'/')
   assert.match(home.headers['content-type'], /text\/html/)
   const imports = home.body.toString().match(/<script type="importmap">([\s\S]*?)<\/script>/)[1]
