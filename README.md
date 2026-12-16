@@ -8,6 +8,23 @@
 
 ![同视角对比原版和修订版，外圈 Ring@1 的材质变化被标记为超出授权](docs/compare.png)
 
+## 从 npm 安装预览版
+
+需要 Node.js 22+ 和支持 WebGL 2 的浏览器。以下命令适用于 npm 的 `alpha` 标签，首次发布前请使用下方 GitHub 下载包。
+
+```sh
+pnpm dlx meshreview@alpha
+```
+
+常用时可全局安装，使用 npm 时将第一行换成 `npm install -g meshreview@alpha`。
+
+```sh
+pnpm add -g meshreview@alpha
+meshreview
+```
+
+在浏览器打开终端打印的本机网址。按 Ctrl+C 停止。也可以在另一个终端运行 `meshreview open "camera.glb"`，打开返回的模型链接。已安装的 CLI 可在任意目录使用，无需下载源码。用 `meshreview doctor` 查看安装版本。
+
 ## 三维热力图和 MCP
 
 v0.2.0-alpha.3 的 Skill 包和源码包都包含这两项功能。解压后进入含有 `bin/meshreview.mjs` 的目录，运行 `node bin/meshreview.mjs start --install`，打开返回的链接。

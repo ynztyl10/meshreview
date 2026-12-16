@@ -3,6 +3,11 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_call:
+    outputs:
+      integrity:
+        description: SHA-512 integrity of the tested npm tarball
+        value: ${{ jobs.package.outputs.integrity }}
 permissions:
   contents: read
 jobs:
@@ -47,3 +52,20 @@ jobs:
       - run: npm ci --prefix test --ignore-scripts --no-audit --no-fund
       - run: node test/node_modules/playwright/cli.js install --with-deps --only-shell chromium
       - run: npm run check:browser
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    outputs:
+      integrity: ${{ steps.smoke.outputs.integrity }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npm install --global --ignore-scripts pnpm@11.25.0
+      - run: npm ci --prefix test --ignore-scripts --no-audit --no-fund
+      - run: node test/node_modules/playwright/cli.js install --with-deps --only-shell chromium
+      - id: smoke
+        run: npm run check:package

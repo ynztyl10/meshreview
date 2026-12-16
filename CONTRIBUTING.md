@@ -42,7 +42,7 @@ npm run bundle
 
 `test/fixtures` 保存两个历史标签导出的原始 ZIP，以 Base64 编码。样本来自 `v0.1.0-alpha.3` 和 `v0.2.0-alpha.1` 的相机示例，包含可编辑和只读批注、截图及参考图。新增版本时保留旧样本，避免用当前导出器覆盖历史数据。
 
-在源码目录运行 `npm run bundle` 会从同一份 Skill 和运行程序生成独立 Skill ZIP 与源码 ZIP，并写入只含本次两个下载文件的 `dist/SHA256SUMS`。前者仅带启动、检视和交接所需的文件。新增文件后请核对 `tools/bundle.mjs` 的清单。用全新目录验证解压安装，避免混入已有依赖。npm 的 tgz 不含完整源码锁文件，重新打包请用源码 ZIP。
+在源码目录运行 `npm run bundle` 会从同一份 Skill 和运行程序生成独立 Skill ZIP 与源码 ZIP，并写入只含本次两个下载文件的 `dist/SHA256SUMS`。前者仅带启动、检视和交接所需的文件。运行文件逐个列在根 `package.json` 的 `files` 中。仅供源码包与 Skill 使用的文件由 `tools/bundle.mjs` 补充。用全新目录验证解压安装，避免混入已有依赖。npm 的 tgz 不含完整源码锁文件，重新打包请用源码 ZIP。
 
 CI 在 Node.js 22 和 24 上运行 `npm run test:coverage`。它运行与 `npm test` 相同的测试，对 `src/diff.mjs`、`src/heatmap.mjs`、`bin/bridge.mjs`、`bin/mcp.mjs`、`bin/project-store.mjs`、`bin/workspace.mjs`、`bin/catalog.mjs`、`web/documents.mjs` 和 `web/workbench.mjs` 逐文件检查分支覆盖率。任一文件低于 90% 或缺少记录时检查失败。此报告只统计由 Node 加载的模块，页面交互与 Worker 的行为通过独立的 Chromium 作业验证。
 
@@ -67,3 +67,29 @@ npm run check:browser
 - 交接范围按单条批注核对。新增导入入口需限制大小、路径和类型。浏览器渲染来自模型及备注的文本时一律使用纯文本。
 - 报告问题时请使用合成模型。避免附上真实项目的修改包、私有文件名、凭证或浏览器存储。
 - 本地打包用 `npm pack --dry-run` 核对清单。发版前在空目录分别验证源码和实际安装包，复核依赖、许可证、离线运行、文件白名单和网络请求。
+
+## npm 分发与首次发布
+
+npm 和 pnpm 使用同一个 `meshreview` 包。发布目录由根 `package.json` 的 `files` 指定。开发工具、测试、截图和 Skill 单独随 GitHub 下载包分发。更新版本时同步根锁文件。预览版使用 `x.y.z-alpha.N` 和 `publishConfig.tag=alpha`，稳定版使用 `x.y.z` 和 `latest`。
+
+在 Linux 上使用 Node.js 24、npm 11.5.1+ 和 pnpm 11.25.0。先按上文安装浏览器测试依赖和 Chromium，再运行 `npm run check:package`。检查会比对实际打包清单，在 Git 工作区还会检查文件是否已跟踪。它在临时目录测试 npm 和 pnpm 全局安装、`pnpm dlx` 与端口复用，使用安装后的工作台加载示例和指定模型、导入旧 ZIP、编辑并恢复批注，最后输出 SHA-512。日常检查不执行发布预演。
+
+### 首次发布
+
+使用有权管理包名的 npm 账号登录并完成双因素验证。首次发布时保持仓库变量 `NPM_PUBLISH_ENABLED` 未设置。在已合入 `main` 并通过 CI 的干净发布提交上执行以下命令，确认打包摘要与 CI 的安装检查一致。
+
+```sh
+npm whoami --registry=https://registry.npmjs.org/
+npm pack --ignore-scripts --json
+npm publish ./meshreview-0.3.0-alpha.1.tgz --ignore-scripts --access public --tag alpha --dry-run
+```
+
+确认预演结果后，去掉最后一行的 `--dry-run` 再执行一次。发布后用 `npm view meshreview@alpha version dist.integrity` 核对版本和摘要，用 `pnpm dlx meshreview@alpha doctor` 验证公共安装。
+
+### 后续自动发布
+
+1. 在 GitHub 为 `v*` 标签配置生效的规则集，限制创建、修改和删除。在 `npm` Environment 中只允许发布标签部署。
+2. 在 npm 的 [Trusted Publisher](https://docs.npmjs.com/trusted-publishers/) 中选择 GitHub Actions，填写所有者 `ynztyl10`、仓库 `meshreview`、工作流 `publish.yml` 和环境 `npm`。准备好下一次发布时再绑定，并启用仓库变量 `NPM_PUBLISH_ENABLED=true`。无需长期 npm Token。
+3. 用已合入 `main` 的提交创建受保护的版本标签并发布 GitHub Release。标签为 `v` 加包版本，预览版勾选 Pre-release，稳定版取消勾选。
+
+工作流会重跑完整检查。仅发布任务拥有 OIDC 权限。它要求受保护的标签和 `main` 历史中的提交，核对版本、渠道和已测试安装包的 SHA-512，再对同一个文件预演并发布。普通推送、PR 和草稿 Release 不发布。

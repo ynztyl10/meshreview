@@ -8,6 +8,23 @@ Ask for a blue lens. Get back a blue lens **and an orange ring**. MeshReview sho
 
 MeshReview is a local GLB review tool for people and coding agents. You can point at a seam, attach a photo, and authorize an edit to just one side. The reviewer gets a portable record of the position, camera, assembly state and permitted parts. Both downloads support English and Simplified Chinese. Choose your language in the upper right of the workbench.
 
+## Install the preview from npm
+
+Use Node.js 22+ and a WebGL 2 browser. These commands target the npm `alpha` tag. Until the first npm publication, use the GitHub downloads below.
+
+```sh
+pnpm dlx meshreview@alpha
+```
+
+For repeated use, install the CLI globally. If you use npm, replace the first line with `npm install -g meshreview@alpha`.
+
+```sh
+pnpm add -g meshreview@alpha
+meshreview
+```
+
+Open the local URL printed in the terminal. Press Ctrl+C to stop. From a second terminal, run `meshreview open "camera.glb"` and follow the returned model link. The installed CLI works from any directory. Run `meshreview doctor` to check the version.
+
 ## 3D heatmaps and MCP
 
 Both the Skill ZIP and source ZIP for v0.2.0-alpha.3 include these features. From the extracted directory containing `bin/meshreview.mjs`, run `node bin/meshreview.mjs start --install` and open the returned URL. Choose **Compare → Deformation heatmap** for the camera example, or **3D heatmap** after checking your own revision.

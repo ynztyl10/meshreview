@@ -1,0 +1,48 @@
+name: Publish npm package
+on:
+  release:
+    types: [published]
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 'ynztyl10/meshreview' && vars.NPM_PUBLISH_ENABLED == 'true'
+    uses: ./.github/workflows/checks.yml
+  publish:
+    needs: verify
+    environment: npm
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Require a protected release tag on main
+        run: |
+          test "$GITHUB_REF_TYPE" = tag
+          test "${GITHUB_REF_PROTECTED,,}" = true
+          git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Publish only the verified tarball via npm trusted publishing
+        env:
+          EXPECTED: ${{ needs.verify.outputs.integrity }}
+          PRERELEASE: ${{ github.event.release.prerelease }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
+          tag=$(node -p "require('./package.json').publishConfig.tag")
+          case "$tag:$PRERELEASE" in
+            alpha:true|latest:false) ;;
+            *) echo 'Release channel mismatch' >&2; exit 1 ;;
+          esac
+          file=$(npm pack --ignore-scripts --silent)
+          test "$EXPECTED" = "sha512-$(openssl dgst -sha512 -binary "$file" | openssl base64 -A)"
+          args=(--ignore-scripts --access public --tag "$tag" --registry=https://registry.npmjs.org/)
+          npm publish "$file" --dry-run "${args[@]}"
+          npm publish "$file" "${args[@]}"
