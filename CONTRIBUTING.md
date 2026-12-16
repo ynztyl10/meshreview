@@ -5,6 +5,8 @@
 ## 模块与错误约定
 
 - 在 `src/` 实现模型、批注和比对规则。CLI、MCP 和工作台都调用 `inspectRevision`，传入本次允许修改的零件 ID。原文件的摘要只绑定原文件，修订版继续沿用同一份零件映射。
+- `web/workbench.mjs` 管理当前模型、选择、草稿与 Agent 会话。打开模型时先锁定工作台，再读文件。保存时等存储成功后再更新界面与 Agent。参考图解码结果只属于发起操作的草稿。
+- `web/documents.mjs` 读写批注与图片，保留按模型和清单区分的临时记录。版本号为 `null` 时，首次写入也要检查其他标签页的修改。只有临时记录使用 `undefined`。
 - `web/transport.mjs` 负责启动资源和 Agent 请求，`web/compare.mjs` 负责版本对比，`web/dialog.mjs` 管理弹窗和清理回调。创建监听器或独立查看器后，用 `onDialogClose` 注册清理函数。
 - 业务异常使用 `throw failure('MANIFEST_EMPTY', part.id)`。先在 `src/error-schema.mjs` 登记错误码和参数类型，再在 `src/en.mjs` 和 `src/zh.mjs` 填写对应文案。参数只接受有限数值或字符串，字符串上限为 256 个 UTF-16 码元。避免包含令牌、绝对路径或原始文件内容。
 - CLI 和 MCP 通过 `diagnostic` 输出错误，网页用 `describe` 展示。测试用 `assert.rejects(operation, { code: 'MANIFEST_EMPTY' })` 断言业务行为。文案和参数单独验证。JSON-RPC 协议错误仍使用数字码。
@@ -33,7 +35,7 @@ npm run bundle
 
 在源码目录运行 `npm run bundle` 会从同一份 Skill 和运行程序生成独立 Skill ZIP 与源码 ZIP，并写入只含本次两个下载文件的 `dist/SHA256SUMS`。前者仅带启动、检视和交接所需的文件。新增文件后请核对 `tools/bundle.mjs` 的清单。用全新目录验证解压安装，避免混入已有依赖。npm 的 tgz 不含完整源码锁文件，重新打包请用源码 ZIP。
 
-CI 在 Node.js 22 和 24 上运行 `npm run test:coverage`。它运行与 `npm test` 相同的测试，对 `src/diff.mjs`、`src/heatmap.mjs`、`bin/bridge.mjs` 和 `bin/mcp.mjs` 逐文件检查分支覆盖率。任一文件低于 90% 或缺少记录时检查失败。此报告只统计由 Node 加载的模块，网页与 Worker 的行为通过独立的 Chromium 作业验证。
+CI 在 Node.js 22 和 24 上运行 `npm run test:coverage`。它运行与 `npm test` 相同的测试，对 `src/diff.mjs`、`src/heatmap.mjs`、`bin/bridge.mjs`、`bin/mcp.mjs`、`web/documents.mjs` 和 `web/workbench.mjs` 逐文件检查分支覆盖率。任一文件低于 90% 或缺少记录时检查失败。此报告只统计由 Node 加载的模块，页面交互与 Worker 的行为通过独立的 Chromium 作业验证。
 
 浏览器测试的依赖单独锁定在 `test/package-lock.json`，无需给本机工作台或 Skill 安装 Playwright。已安装系统浏览器时可跳过下载并指定 `CHROME_PATH`。
 

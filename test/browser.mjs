@@ -11,6 +11,7 @@ import { inspectModel } from '../src/model.mjs'
 import { importZip } from '../src/archive.mjs'
 import { hash } from '../src/diff.mjs'
 import { stalePreview } from './browser-preview.mjs'
+import { workbenchRaces } from './browser-state.mjs'
 import { staleTab, replaceRevision, disconnectedEdit, sendAcrossDisconnect } from './browser-agent.mjs'
 
 const { chromium }=await import(process.env.PLAYWRIGHT_MODULE||'playwright')
@@ -51,6 +52,7 @@ try{
   await page.locator('[data-piece="Glass@1"]').waitFor()
   assert.ok(await page.locator('#agent').isHidden())
   await stalePreview(page)
+  await workbenchRaces(page)
   await shot('assembled')
   await click('[data-piece="Glass@1"]')
   await shot('single')
