@@ -11,6 +11,7 @@ import { inspectModel } from '../src/model.mjs'
 import { importZip } from '../src/archive.mjs'
 import { hash } from '../src/diff.mjs'
 import { stalePreview } from './browser-preview.mjs'
+import { checkProject } from './browser-project.mjs'
 import { checkLanguages } from './browser-language.mjs'
 import { workbenchRaces } from './browser-state.mjs'
 import { submitEnglishArchive, staleTab, replaceRevision, disconnectedEdit, sendAcrossDisconnect } from './browser-agent.mjs'
@@ -374,7 +375,8 @@ try{
     await session.close()
     await rm(root,{recursive:true,force:true})
   }
-  console.log('Browser checks passed · zh/en, GLB, 7 views, detach, permissions, delete/add, ZIP, reload, compare, heatmap, narrow viewport, MCP handoff and revision, local requests')
+  await checkProject(browser)
+  console.log('Browser checks passed · projects, zh/en, GLB, 7 views, detach, permissions, delete/add, ZIP, reload, compare, heatmap, narrow viewport, MCP handoff and revision, local requests')
 }finally{
   server.close()
   await browser.close()

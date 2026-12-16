@@ -19,6 +19,7 @@ test('CLI rejects duplicate options before processing inputs, including aliases 
   for(const [name,...args] of [
     ['issue','--issue','first','--issue','second'],
     ['issue','--issue','first','--issue=second'],
+    ['project','--project=a','--project=b'],
     ['parts','--parts=a','--parts=a'],
     ['review','--review=a','--review','b'],
     ['out','--out','a','--out=b'],
@@ -88,5 +89,12 @@ test('agent launches local model with spaces, verifies readiness and stops only 
     assert.equal(run(cwd,1,'start','--port',new URL(ready.url).port).ok,false)
     assert.equal((await (await fetch(ready.url+'boot.json')).json()).name,name)
   }finally{assert.equal(run(cwd,0,'stop',ready.session).stopped,true)}
+  const saved=run(cwd,0,'start',name,'--parts','parts.json','--port','0','--project','本地项目')
+  try{
+    const {project}=await (await fetch(saved.url+'boot.json')).json()
+    assert.ok(project.token)
+    const headers={'X-MeshReview-Token':project.token}
+    assert.equal((await fetch(saved.url+'project/review',{headers})).status,204)
+  }finally{assert.equal(run(cwd,0,'stop',saved.session).stopped,true)}
   assert.equal(run(cwd,1,'start','missing.glb').ok,false)
 })

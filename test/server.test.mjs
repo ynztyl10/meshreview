@@ -61,6 +61,7 @@ test('CLI without a model starts the built-in example on loopback', {timeout:100
   assert.match(String(line), /http:\/\/127\.0\.0\.1:\d+\//, log)
   const port = Number(new URL(String(line).trim().split(/\s+/).at(-1)).port)
   assert.deepEqual(JSON.parse((await get(port,'/boot.json')).body), {name:'pocket.glb', sample:true, manifest:true})
+  assert.equal((await get(port,'/project/review')).status,404)
   assert.deepEqual((await get(port,'/model.glb')).body, readFileSync(demo.file))
   assert.deepEqual((await get(port,'/parts.json')).body, readFileSync(demo.parts))
   const home = await get(port,'/')
