@@ -19,10 +19,10 @@ function regular(file) {
   return fs.realpathSync(file)
 }
 /**
- * @typedef {{boot:{token:string}, modelBytes:Buffer, partsBytes:Buffer|null, handle:(req:http.IncomingMessage,res:http.ServerResponse)=>Promise<void>}} AgentBridge
- * @param {{file?:string,parts?:string,agent?:AgentBridge}} [options]
+ * @typedef {{boot:{token:string}, handle:(req:http.IncomingMessage,res:http.ServerResponse)=>Promise<void>}} LocalEndpoint
+ * @param {{file?:string,parts?:string,agent?:LocalEndpoint,project?:LocalEndpoint,source?:{modelBytes:Buffer,partsBytes:Buffer|null}}} [options]
  */
-export function createServer({file,parts,agent}={}) {
+export function createServer({file,parts,source,agent,project}={}) {
   const assets = new Map()
   function set(url, src) {
     try {
@@ -36,7 +36,7 @@ export function createServer({file,parts,agent}={}) {
     }
   }
   for(const name of ['index.html','app.mjs','documents.mjs','workbench.mjs','style.css','storage.mjs','icons.mjs','heat.mjs','agent.mjs',
-    'dialog.mjs','compare.mjs','transport.mjs','language.mjs','messages.mjs']){
+    'dialog.mjs','compare.mjs','transport.mjs','language.mjs','messages.mjs','project.mjs']){
     set(name==='index.html'?'/':'/'+name,path.join(root,'web',name))
   }
   const locale = supportedLanguage(process.env.MESHREVIEW_LANG)
@@ -50,11 +50,11 @@ export function createServer({file,parts,agent}={}) {
   for(const name of ['three.core.js','three.module.js']) set('/three/'+name,path.join(three,name))
   const addons=path.resolve(three,'../examples/jsm')
   const fallback = !file
-  // MCP keeps the exact source buffers that were inspected, even when disk files change.
-  set('/model.glb',agent?.modelBytes??(file||demo.file))
-  if(parts||fallback)set('/parts.json',agent?.partsBytes??(parts||demo.parts))
+  // Project and MCP sessions keep the exact source buffers that were inspected, even when disk files change.
+  set('/model.glb',source?.modelBytes??(file||demo.file))
+  if(parts||fallback)set('/parts.json',source?.partsBytes??(parts||demo.parts))
   const init = JSON.stringify({name:path.basename(file||demo.file),sample:fallback,
-    manifest:assets.has('/parts.json'),agent:agent?.boot})
+    manifest:assets.has('/parts.json'),agent:agent?.boot,project:project?.boot})
   const server=http.createServer((req,res)=>{
     /** @param {number} status @param {string|Buffer} [msg] */
     const send=(status,msg='')=>{res.statusCode=status;res.end(msg)}
@@ -69,11 +69,12 @@ export function createServer({file,parts,agent}={}) {
     const entry=url==='/' && req.headers['sec-fetch-mode']==='navigate'
     if(req.headers.host!==host || (req.headers.origin&&req.headers.origin!=='http://'+host) ||
         (req.headers['sec-fetch-site']==='cross-site'&&!entry))return send(403)
-    if(agent&&url.startsWith('/agent/')){
-      if(req.headers['x-meshreview-token']!==agent.boot.token ||
+    const endpoint=url.startsWith('/agent/')?agent:url.startsWith('/project/')?project:undefined
+    if(endpoint){
+      if(req.headers['x-meshreview-token']!==endpoint.boot.token ||
           (req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin') ||
           (req.method==='POST'&&req.headers.origin!=='http://'+host))return send(403)
-      return agent.handle(req,res).catch(()=>send(500))
+      return endpoint.handle(req,res).catch(()=>send(500))
     }
     if(!['GET','HEAD'].includes(req.method))return send(405)
     if(url==='/boot.json'){

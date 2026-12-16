@@ -8,9 +8,16 @@ import { inspectModel, parseManifest } from '../src/model.mjs'
 import { validateReview } from '../src/review.mjs'
 
 export async function readBase(file, partsFile) {
-  const manifest = partsFile ? parseManifest(await readInput('manifest', () => readFile(partsFile, 'utf8'))) : null
-  const model = await inspectModel(await readInput('baseModel', () => readFile(file)), manifest)
-  return { model: { ...model, name: basename(file) }, manifest }
+  const { model, manifest } = await readSource(file, partsFile)
+  return { model, manifest }
+}
+
+export async function readSource(file, partsFile) {
+  const partsBytes = partsFile ? await readInput('manifest', () => readFile(partsFile)) : null
+  const manifest = partsBytes ? parseManifest(new TextDecoder().decode(partsBytes)) : null
+  const modelBytes = await readInput('baseModel', () => readFile(file))
+  const model = await inspectModel(modelBytes, manifest)
+  return { model: { ...model, name: basename(file) }, manifest, modelBytes, partsBytes }
 }
 
 export async function readHandoff(model, reviewFile) {

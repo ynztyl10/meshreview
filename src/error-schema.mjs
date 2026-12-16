@@ -119,6 +119,7 @@ export const errorSchema = /** @type {const} */ ({
   PNG_HEADER: [],
   PNG_TRUNCATED: [],
   PORT_IN_USE: [],
+  PROJECT_INVALID: [],
   PUBLISH_BUSY: [],
   READINESS_FAILED: ['string'],
   REFERENCE_FORMAT: [],

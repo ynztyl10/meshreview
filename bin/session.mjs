@@ -48,11 +48,12 @@ export function startSession(options){
   })
 }
 
-async function serve({file,parts,port}){
-  const {createServer,demo}=await import('../src/server.mjs')
-  const {readBase}=await import('./handoff.mjs')
-  const {model}=await readBase(file||demo.file,file?parts:demo.parts)
-  const server=createServer({file,parts})
+async function serve({file,parts,port,project}){
+  const {createServer}=await import('../src/server.mjs')
+  const {prepareWorkspace}=await import('./workspace.mjs')
+  const workspace=await prepareWorkspace(file,parts,project)
+  const {model}=workspace.source
+  const server=createServer({file,parts,...(project?workspace:{})})
   const listen=async n=>{
     server.listen(n,'127.0.0.1')
     await once(server,'listening')

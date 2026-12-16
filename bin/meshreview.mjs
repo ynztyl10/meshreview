@@ -8,23 +8,23 @@ import { startSession, stopSession } from './session.mjs'
 
 const usage=`MeshReview · ${textFor('title')} · Node.js 22+
 
-  meshreview start --install [model.glb] [--parts parts.json] [--port 0]
-  meshreview mcp [model.glb] [--parts parts.json] [--root revisions] [--port 0] [--install]
+  meshreview start --install [model.glb] [--parts parts.json] [--port 0] [--project DIR]
+  meshreview mcp [model.glb] [--parts parts.json] [--root revisions] [--port 0] [--project DIR] [--install]
   meshreview doctor [--install]
   meshreview stop SESSION
   meshreview review model.glb [--parts parts.json] --review notes.zip [--issue UUID] [--out NEW_DIR]
   meshreview diff before.glb after.glb [--parts parts.json] [--review notes.zip] [--issue UUID]
-  meshreview [model.glb] [--parts parts.json] [--port 4687]
+  meshreview [model.glb] [--parts parts.json] [--port 4687] [--project DIR]
 
-${['startHelp','mcpHelp','installHelp','reviewHelp','languageHelp','exits'].map(textFor).join('\n')}`
+${['startHelp','projectHelp','mcpHelp','installHelp','reviewHelp','languageHelp','exits'].map(textFor).join('\n')}`
 
 const print=value=>console.log(JSON.stringify(value,null,2))
 const options={
   port:{type:'string'},parts:{type:'string'},review:{type:'string'},issue:{type:'string'},out:{type:'string'},
-  install:{type:'boolean'},root:{type:'string'},help:{type:'boolean',short:'h'}
+  install:{type:'boolean'},root:{type:'string'},project:{type:'string'},help:{type:'boolean',short:'h'}
 }
-const accepted={doctor:['install'],start:['port','parts','install'],serve:['port','parts'],stop:[],
-  mcp:['port','parts','install','root'],
+const accepted={doctor:['install'],start:['port','parts','install','project'],serve:['port','parts','project'],stop:[],
+  mcp:['port','parts','install','root','project'],
   review:['parts','review','issue','out'],diff:['parts','review','issue']}
 async function main(){
   const {values:v,positionals:pos,tokens}=parseArgs({allowPositionals:true,options,tokens:true})
@@ -52,9 +52,9 @@ async function main(){
   if(!status.ok)throw failure(status.code)
   if(action==='mcp'){
     const {runMcp}=await import('./mcp.mjs')
-    return runMcp({file:pos[0],parts:v.parts,port:port??0,root:v.root})
+    return runMcp({file:pos[0],parts:v.parts,project:v.project,port:port??0,root:v.root})
   }
-  if(action==='start')return print(await startSession({file:pos[0],parts:v.parts,port}))
+  if(action==='start')return print(await startSession({file:pos[0],parts:v.parts,project:v.project,port}))
   if(action==='diff'||action==='review'){
     const {diffCommand,reviewCommand}=await import('./handoff.mjs')
     const result=await (action==='diff'?diffCommand:reviewCommand)(pos,v)
@@ -63,7 +63,8 @@ async function main(){
     return
   }
   const {createServer}=await import('../src/server.mjs')
-  const server=createServer({file:pos[0],parts:v.parts})
+  const workspace=v.project?await (await import('./workspace.mjs')).prepareWorkspace(pos[0],v.parts,v.project):{}
+  const server=createServer({file:pos[0],parts:v.parts,...workspace})
   server.once('error',e=>{
     console.error(JSON.stringify({ok:false,...localDiagnostic(e)}))
     process.exitCode=1

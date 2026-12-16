@@ -1,34 +1,26 @@
 // One loopback workbench per MCP transport. Nothing here is mounted by normal start.
 import { failure } from '../src/errors.mjs'
-import { diagnostic, readInput } from './diagnostics.mjs'
+import { diagnostic } from './diagnostics.mjs'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { constants, open, readFile, realpath, stat } from 'node:fs/promises'
+import { constants, open, realpath, stat } from 'node:fs/promises'
 import path from 'node:path'
-import { contentDigest, importZip } from '../src/archive.mjs'
+import { contentDigest, importZip, maxZip } from '../src/archive.mjs'
 import { inspectRevision } from '../src/revision.mjs'
-import { inspectModel, parseManifest } from '../src/model.mjs'
-import { createServer, demo } from '../src/server.mjs'
+import { prepareWorkspace, receiveArchive } from './workspace.mjs'
+import { createServer } from '../src/server.mjs'
 
-const maxZip = 128 * 1024 ** 2, maxRevisions = 512 * 1024 ** 2
+const maxRevisions = 512 * 1024 ** 2
 const now = () => new Date().toISOString()
 
 // JSON Schema maxLength counts Unicode code points. Only allocate for ambiguous lengths.
 export const exceedsLength = (text, limit) => text.length > limit && (text.length > 2 * limit || [...text].length > limit)
 
 async function receiveZip(req, model) {
-  // Count actual bytes, including requests with no Content-Length.
-  let size = 0
-  const hash = createHash('sha256'), chunks = []
-  for await (const chunk of req.iterator({destroyOnReturn:false})) {
-    size += chunk.length
-    if (size > maxZip) throw failure('ZIP_TOO_LARGE')
-    hash.update(chunk)
-    chunks.push(chunk)
-  }
-  const content = await importZip(new Blob(chunks), model)
+  const bytes = await receiveArchive(req)
+  const content = await importZip(new Blob([bytes]), model)
   const contentSha256 = await contentDigest(content.review, content.images)
-  return { ...content, submission:randomUUID(), zipSha256:hash.digest('hex'), contentSha256 }
+  return { ...content, submission:randomUUID(), zipSha256:createHash('sha256').update(bytes).digest('hex'), contentSha256 }
 }
 
 async function readRevision(root, file, capacity, signal) {
@@ -56,23 +48,20 @@ async function readRevision(root, file, capacity, signal) {
 }
 
 /**
- * @typedef {{file?: string, parts?: string, port?: number, root?: string}} SessionOptions
+ * @typedef {{file?: string, parts?: string, port?: number, root?: string, project?: string}} SessionOptions
  * @typedef {{id?:string, cursor?:number, timeoutMs?:number, submission?:string, images?:boolean, text?:string, file?:string}} ToolArguments
  * @param {SessionOptions} [options]
  */
-export async function createReviewSession({file, parts, port = 0, root} = {}) {
+export async function createReviewSession({file, parts, port = 0, root, project:directory} = {}) {
   if (file === '' || parts === '' || (parts && !file)) throw failure('INVALID_MODEL_PATH')
   if (root !== undefined) {
     if (typeof root !== 'string' || !root.trim()) throw failure('INVALID_ROOT')
     root = await realpath(root)
     if (!(await stat(root)).isDirectory()) throw failure('INVALID_ROOT')
   }
-  const source = file ?? demo.file
-  const modelBytes = await readInput('baseModel', () => readFile(source))
-  const partsBytes = !file || parts ? await readInput('manifest', () => readFile(parts ?? demo.parts)) : null
-  const manifest = partsBytes ? parseManifest(new TextDecoder().decode(partsBytes)) : null
-  const name = path.basename(source)
-  const model = { ...await inspectModel(modelBytes, manifest), name }
+  const {source,project} = await prepareWorkspace(file, parts, directory)
+  const {model,manifest} = source
+  const {name} = model
   const { modelSha256, manifestSha256 } = model
   const canPublish = !!root && model.explicit
   const boot = {token:randomBytes(32).toString('hex'), modelSha256, manifestSha256, canPublish}
@@ -115,6 +104,12 @@ export async function createReviewSession({file, parts, port = 0, root} = {}) {
       receiving = true
       try {
         const next = await receiveZip(req, model)
+        // Withdrawal never needs a project. A submission must still represent
+        // the saved notes, permissions and attachments after upload.
+        if (project && next.review.issues.length &&
+            !await project.matches(req.headers['x-meshreview-revision'], next.contentSha256)) {
+          return reject(409, 'STALE_REVIEW')
+        }
         if (closed || res.destroyed) return
         // A reply or revision may have arrived during validation.
         if (stale()) return conflict()
@@ -239,7 +234,7 @@ export async function createReviewSession({file, parts, port = 0, root} = {}) {
     return {data:structuredClone(await publish(issue, args, signal))}
   }
 
-  const server = createServer({file, parts, agent:{boot, modelBytes, partsBytes, handle}})
+  const server = createServer({file, parts, source, project, agent:{boot, handle}})
   server.listen(port, '127.0.0.1')
   await once(server, 'listening')
   const address = /** @type {import('node:net').AddressInfo} */ (server.address())
