@@ -2,7 +2,7 @@
 
 **给 3D 模型标出问题，限定允许修改的零件，再检查交回来的版本。**
 
-[English quick start](README.en.md) · [下载 Agent Skill](https://github.com/ynztyl10/meshreview/releases/download/v0.2.0-alpha.2/meshreview-0.2.0-alpha.2-skill.zip) · [源码与校验值](https://github.com/ynztyl10/meshreview/releases/tag/v0.2.0-alpha.2) · [MIT](LICENSE)
+[English quick start](README.en.md) · [下载 Agent Skill](https://github.com/ynztyl10/meshreview/releases/download/v0.2.0-alpha.3/meshreview-0.2.0-alpha.3-skill.zip) · [源码与校验值](https://github.com/ynztyl10/meshreview/releases/tag/v0.2.0-alpha.3) · [MIT](LICENSE)
 
 只让 Agent 把镜片调成蓝色，结果它把外圈也改成了橙色。MeshReview 会列出两件的变化，指出哪一件超出了这条批注的授权。
 
@@ -10,7 +10,7 @@
 
 ## 三维热力图和 MCP
 
-v0.2.0-alpha.2 的 Skill 包和源码包都包含这两项功能。解压后进入含有 `bin/meshreview.mjs` 的目录，运行 `node bin/meshreview.mjs start --install`，打开返回的链接。
+v0.2.0-alpha.3 的 Skill 包和源码包都包含这两项功能。解压后进入含有 `bin/meshreview.mjs` 的目录，运行 `node bin/meshreview.mjs start --install`，打开返回的链接。
 
 点「版本对比 → 形变热力图」。这次只允许动镜片，外圈右上角却多了一处凸起。点「只看越界」可以单独检查外圈。拖动模型、调低色阶上限，切换原版与修订版时视角保持不动。自己的 GLB 在「检查改动」之后点「三维热力图」。
 
@@ -24,16 +24,16 @@ v0.2.0-alpha.2 的 Skill 包和源码包都包含这两项功能。解压后进�
 
 把下面这段话发给能操作本机文件和终端的 Agent。需要 Node.js 22+、npm 和支持 WebGL 2 的浏览器。
 
-> 请从 https://github.com/ynztyl10/meshreview 获取 v0.2.0-alpha.2 的 Skill 包，核对 SHA256SUMS，解压后按 SKILL.md 在本机启动。打开我附的 GLB，有零件清单就一起载入，没给模型就用示例。核对模型名称和件数，把实际链接发给我。
+> 请从 https://github.com/ynztyl10/meshreview 获取 v0.2.0-alpha.3 的 Skill 包，核对 SHA256SUMS，解压后按 SKILL.md 在本机启动。打开我附的 GLB，有零件清单就一起载入，没给模型就用示例。核对模型名称和件数，把实际链接发给我。
 
 如果已经有 Skill ZIP，可直接把包发给 Agent。需要长期使用时，将完整的 `meshreview/` 目录交给支持 Skill 的客户端。仓库内也有 [Agent 入口](AGENTS.md) 和 [Skill](skills/meshreview/SKILL.md)。
 
 ## 从源码启动
 
-下列命令获取默认分支。完整的中英文切换在源码中提供，页面顶部的 v0.2.0-alpha.2 下载包仅支持切换诊断语言。
+下列命令获取 v0.2.0-alpha.3。源码包和 Skill 包均支持简体中文与英文，打开工作台后可在右上角切换语言。
 
 ```sh
-git clone --depth 1 https://github.com/ynztyl10/meshreview.git
+git clone --depth 1 --branch v0.2.0-alpha.3 https://github.com/ynztyl10/meshreview.git
 cd meshreview
 node bin/meshreview.mjs start --install
 ```

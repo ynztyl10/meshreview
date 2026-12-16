@@ -1,16 +1,16 @@
 # MeshReview
 
-[中文](README.md) · [Download the agent Skill](https://github.com/ynztyl10/meshreview/releases/download/v0.2.0-alpha.2/meshreview-0.2.0-alpha.2-skill.zip) · [Release and checksums](https://github.com/ynztyl10/meshreview/releases/tag/v0.2.0-alpha.2) · [MIT](LICENSE)
+[中文](README.md) · [Download the agent Skill](https://github.com/ynztyl10/meshreview/releases/download/v0.2.0-alpha.3/meshreview-0.2.0-alpha.3-skill.zip) · [Release and checksums](https://github.com/ynztyl10/meshreview/releases/tag/v0.2.0-alpha.3) · [MIT](LICENSE)
 
 Ask for a blue lens. Get back a blue lens **and an orange ring**. MeshReview shows both edits from the same angle and flags the ring as outside the scope of the request.
 
 ![The revised camera has an unexpected change to the lens ring](docs/compare.png)
 
-MeshReview is a local GLB review tool for people and coding agents. You can point at a seam, attach a photo, and authorize an edit to just one side. The reviewer gets a portable record of the position, camera, assembly state and permitted parts. The current source supports English and Simplified Chinese. The linked v0.2.0-alpha.2 downloads offer English diagnostics only.
+MeshReview is a local GLB review tool for people and coding agents. You can point at a seam, attach a photo, and authorize an edit to just one side. The reviewer gets a portable record of the position, camera, assembly state and permitted parts. Both downloads support English and Simplified Chinese. Choose your language in the upper right of the workbench.
 
 ## 3D heatmaps and MCP
 
-Both the Skill ZIP and source ZIP for v0.2.0-alpha.2 include these features. From the extracted directory containing `bin/meshreview.mjs`, run `node bin/meshreview.mjs start --install` and open the returned URL. In the current English interface, choose **Compare → Deformation heatmap** for the camera example, or **3D heatmap** after checking your own revision.
+Both the Skill ZIP and source ZIP for v0.2.0-alpha.3 include these features. From the extracted directory containing `bin/meshreview.mjs`, run `node bin/meshreview.mjs start --install` and open the returned URL. Choose **Compare → Deformation heatmap** for the camera example, or **3D heatmap** after checking your own revision.
 
 ![A bulge on the upper right of the locked ring, beside the authorized change to the lens](docs/heatmap.png)
 
@@ -20,7 +20,7 @@ For live review, configure a trusted stdio client to run `node /path/to/meshrevi
 
 ## Give this to an agent
 
-> From https://github.com/ynztyl10/meshreview download the v0.2.0-alpha.2 Skill ZIP, verify it against SHA256SUMS, unpack it and follow SKILL.md. Start MeshReview locally with my GLB and parts manifest. Use the sample if I supplied no model. Check the reported model and part count and send me the local URL.
+> From https://github.com/ynztyl10/meshreview download the v0.2.0-alpha.3 Skill ZIP, verify it against SHA256SUMS, unpack it and follow SKILL.md. Start MeshReview locally with my GLB and parts manifest. Use the sample if I supplied no model. Check the reported model and part count and send me the local URL.
 
 An agent with access to your computer and terminal can also use the [repository instructions](AGENTS.md). The portable ZIP includes the runtime. Keep the extracted folder together.
 
@@ -29,7 +29,7 @@ An agent with access to your computer and terminal can also use the [repository 
 Use Node.js 22+, npm and a browser with WebGL 2.
 
 ```sh
-git clone --depth 1 https://github.com/ynztyl10/meshreview.git
+git clone --depth 1 --branch v0.2.0-alpha.3 https://github.com/ynztyl10/meshreview.git
 cd meshreview
 node bin/meshreview.mjs start --install
 ```
