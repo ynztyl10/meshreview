@@ -39,8 +39,23 @@ Open the returned `url` and keep the `session` value. The first install needs an
 1. In **Compare**, try **Change lens glass** and **Also change the ring**. Both demos use copies of the sample.
 2. Click a part to take it out and click again to return it. Drag to orbit and press `F` to fit. **Lay out parts** arranges all parts in a grid.
 3. Press `P` and click a surface. Add a note, check only the parts that may change, then save. The surface you clicked can belong to a different part. An empty list means read-only.
-4. Use **Export** and share the ZIP with the reviewer. Supply the original model and manifest separately. Notes stay in this browser until you export them. To replay an issue, load the same files, then select **Notes → Import ZIP**. Back up existing notes before replacing them.
+4. Use **Export** and share the ZIP with the reviewer. Supply the original model and manifest separately. By default, notes stay in this browser until you export them. To replay an issue, load the same files, then select **Notes → Import ZIP**. Back up existing notes before replacing them.
 5. Click the issue to restore its view and select **Compare** to compare the revision against that issue.
+
+### Resume a review across sessions
+
+Run this command from a checkout that includes project support. The v0.2.0-alpha.3 download and earlier releases do not recognize `--project`.
+
+```sh
+node bin/meshreview.mjs start "model.glb" --parts "parts.json" --project "./camera-review" --port 0
+```
+
+Look for **Local project** in the footer. Save a note, stop the service and run the command again. A different port or browser can reopen the notes, permitted parts, screenshots and reference images. Select a note to restore its view. Keep the original GLB and manifest. They are neither copied nor modified. Omit `--parts` for node mode. Foreground and MCP sessions also accept `--project`.
+
+- To migrate browser notes, export a ZIP from the original browser and port. Use **Notes → Import ZIP** in the project. Import replaces the current review. There is no automatic migration. Files picked in the browser continue to use browser storage. **Load startup model** returns to the project.
+- The first save binds the folder to the model and manifest contents. Use a trusted local filesystem with hard links. The service normally retains the latest two complete v1 ZIPs under `.meshreview/`. The previous copy may still contain deleted images. Keep this folder out of version control and public sync. Export separate backups for long-term history.
+- On conflict, copy draft text before refreshing. Interrupted writes leave temporary files that the reader ignores. If the latest ZIP is corrupt, the service reports an error and leaves it in place. Stop all related sessions, back up the folder, then import the last good ZIP into a new project.
+- MCP sharing requires a separate confirmation. Drafts, submissions, replies and proposed revisions stay in the current session.
 
 ### Diagnostics
 

@@ -8,6 +8,8 @@ node bin/meshreview.mjs start --install
 
 有模型时直接在命令后追加带引号的 GLB 路径。用户提供零件清单时再加 `--parts "parts.json"`。检查 JSON 的 `ok`、`name`、`sample` 和 `count`，把真实 `url` 发给用户，保留 `session` 供停止。未提供模型时可体验内置相机。用户明确指定了文件但路径无效时请说明错误，不能以示例冒充。无需注册 MCP 或全局安装。仅在可信解压目录启用 `--install`。
 
+需要跨会话恢复时，在 `start` 或 `mcp` 追加 `--project "用户指定的目录"`，下次使用同一模型、清单和目录。不要将 `.meshreview/` 快照提交到版本库。恢复批注后仍需用户确认发送。
+
 接手 ZIP、核对修改或处理安装错误时，读 [Skill](skills/meshreview/SKILL.md)。独立 Skill 包使用同级 `SKILL.md`。原始 ZIP 直接传给 `review` 或 `diff`。标记命中只提供位置，授权按单条 `allowedIds` 和用户要求的交集执行。不要上传模型或替用户确认视觉效果。
 
 如果用户要实时交接且已连接 MeshReview MCP，调用 `open_workbench` 复用本次会话。用户通过「发送给 Agent」主动提交后，用 `list_issues` 和 `get_issue` 读取。回复或回传修订时核对同一条批注及其 `submission`。需要接入时见 [MCP 配置](docs/mcp.md)。请勿擅自修改全局配置。
