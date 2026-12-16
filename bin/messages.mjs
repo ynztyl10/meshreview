@@ -6,8 +6,12 @@ export const messages = {
     en: 'Local 3D model review'
   },
   startHelp: {
-    zh: 'start 在后台启动，返回的 JSON 包含 url 和 session。省略模型时载入九件相机示例。',
-    en: 'start runs in the background and returns url and session as JSON. Omit the model to use the nine-part camera.'
+    zh: 'start 启动后台工作台，返回 url 和 session。open 复用工作台，返回打开模型的链接。stop 停止当前后台工作台，也可指定会话。',
+    en: 'start launches the workbench in the background and returns url and session. open returns a model link using the current workbench. stop accepts an optional session ID.'
+  },
+  projectHelp: {
+    zh: '指定模型时，首次保存会创建本地项目。--project DIR 使用独立目录，--browser-only 仅使用原浏览器存储。',
+    en: 'With a model, saving creates a local project. Use --project DIR for a separate folder or --browser-only for legacy browser storage.'
   },
   mcpHelp: {
     zh: 'mcp 通过标准输入输出提供工具。只有指定 --root 后，才能从该目录回传修订版。',

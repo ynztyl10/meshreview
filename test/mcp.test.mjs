@@ -87,9 +87,33 @@ test('MCP accepts a UTF-8 BOM on a manifest and serves its original bytes', time
   const c = launch(t, demo.file, '--parts', parts)
   await c.initialize()
   const { url, manifestSha256 } = await c.call('open_workbench')
+  const boot=await (await fetch(url+'boot.json')).json()
+  assert.ok(boot.project.automatic)
+  assert.equal(boot.recent,undefined)
   assert.equal(manifestSha256, (await readBase(demo.file, demo.parts)).model.manifestSha256)
   assert.deepEqual(Buffer.from(await (await fetch(url + 'parts.json')).arrayBuffer()), bytes)
   await c.close()
+})
+
+test('stdio reopens a project without granting the client access to saved notes', timeout, async t => {
+  const project = await mkdtemp(join(tmpdir(),'mr-private-'))
+  t.after(()=>rm(project,{recursive:true,force:true}))
+  const bytes = Buffer.from(await readFile(new URL('./fixtures/report-v1-en.zip.b64',import.meta.url),'utf8'),'base64')
+  for (const first of [true,false]) {
+    const c = launch(t,'--project',project,'--port','0')
+    await c.initialize()
+    const {url} = await c.call('open_workbench')
+    const boot = await (await fetch(url+'boot.json')).json()
+    const headers = {'X-MeshReview-Token':boot.project.token, Origin:new URL(url).origin}
+    if (first) {
+      const response = await fetch(url+'project/review',{method:'POST', body:bytes,
+        headers:{...headers,'Content-Type':'application/zip','X-MeshReview-Revision':'none'}})
+      assert.equal(response.status,204)
+    }
+    assert.deepEqual(Buffer.from(await (await fetch(url+'project/review',{headers})).arrayBuffer()),bytes)
+    assert.deepEqual((await c.call('list_issues')).issues,[])
+    await c.close()
+  }
 })
 
 test('stdio negotiates legacy versions, rejects malformed requests and validates arguments', timeout, async t => {

@@ -48,11 +48,12 @@ export function startSession(options){
   })
 }
 
-async function serve({file,parts,port}){
-  const {createServer,demo}=await import('../src/server.mjs')
-  const {readBase}=await import('./handoff.mjs')
-  const {model}=await readBase(file||demo.file,file?parts:demo.parts)
-  const server=createServer({file,parts})
+async function serve({file,parts,port,project,browserOnly}){
+  const {createServer}=await import('../src/server.mjs')
+  const {prepareWorkspace}=await import('./workspace.mjs')
+  const workspace=await prepareWorkspace(file,parts,project,{browserOnly})
+  const model=workspace.source?.model
+  const server=createServer({file,parts,...(browserOnly?{}:workspace)})
   const listen=async n=>{
     server.listen(n,'127.0.0.1')
     await once(server,'listening')
@@ -63,7 +64,7 @@ async function serve({file,parts,port}){
     await listen(0)
   }
   const url='http://127.0.0.1:'+server.address().port+'/'
-  for(const path of ['/boot.json','/','/model.glb','/app.mjs','/three/three.module.js']){
+  for(const path of ['/boot.json','/',...(model?['/model.glb']:[]),'/app.mjs','/three/three.module.js']){
     const response=await fetch(new URL(path,url),{method:'HEAD',redirect:'error',signal:AbortSignal.timeout(3000)})
     if(!response.ok)throw failure('READINESS_FAILED', path)
   }
@@ -86,6 +87,10 @@ async function serve({file,parts,port}){
   process.umask(0o077)
   channel.listen(address(session))
   await once(channel,'listening')
+  if(workspace.home){
+    await (await import('./launcher.mjs')).advertise(url,workspace.home,session)
+    return {ok:true,url,session,mode:'home',sample:false,name:null,count:0,modelSha256:null,manifestSha256:null}
+  }
   return {ok:true,url,session,name:model.name,sample:!file,mode:model.explicit?'parts':'nodes',
     count:model.parts.length,modelSha256:model.modelSha256,manifestSha256:model.manifestSha256}
 }

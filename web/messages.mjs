@@ -16,6 +16,23 @@ export const messages = {
     zh: '示例',
     en: 'Sample'
   },
+  homeTitle: { zh: '三维模型审阅', en: '3D model review' },
+  homeInfo: {
+    zh: '打开 GLB 模型，标注细节，或继续上次的审阅。',
+    en: 'Open a GLB to pin notes, inspect parts or continue a review.'
+  },
+  home: { zh: '工作台首页', en: 'Workbench home' },
+  resumeLast: { zh: '继续上次审阅', en: 'Resume last review' },
+  keepLocal: { zh: '保留副本并打开', en: 'Keep a copy and open' },
+  browserOnly: { zh: '仅在浏览器打开', en: 'Browser only' },
+  copyInfo: {
+    zh: '选择「保留副本并打开」会把模型和可选的零件清单复制到运行工作台的电脑，以便下次直接打开。仅在浏览器打开时，批注按端口保存在浏览器中。',
+    en: 'Keep a copy to save the model and optional manifest on the computer running MeshReview for future sessions. Browser only keeps notes in this browser on this port.'
+  },
+  localCopyHelp: {
+    zh: '从最近项目可继续审阅。移出列表会保留模型副本、批注和图片。仅在浏览器中打开的文件需要重新选择。',
+    en: 'Resume from Recent projects. Removing an entry keeps any model copy, notes and images. Select browser-only files again after reloading.'
+  },
   openModel: {
     zh: '打开模型',
     en: 'Open model'
@@ -211,6 +228,32 @@ export const messages = {
   local: {
     zh: '本机工作台',
     en: 'Local workspace'
+  },
+  tryCamera: { zh: '体验相机示例', en: 'Try the sample camera' },
+  recent: { zh: '最近项目', en: 'Recent projects' },
+  recentHint: {
+    zh: '选择项目继续审阅。移出列表会保留批注和模型副本。',
+    en: 'Select a project to resume. Removing an entry keeps the notes and any local copies.'
+  },
+  forget: { zh: '移出列表', en: 'Remove from list' },
+  noRecent: { zh: '暂无最近项目', en: 'No recent projects' },
+  continueModel: { zh: '继续查看当前模型', en: 'Continue with current model' },
+  legacyTitle: { zh: '找到此浏览器中的批注', en: 'Found notes in this browser' },
+  legacyInfo: {
+    zh: '将已有的 {count} 条批注和图片复制到本地项目？原浏览器记录会保留。',
+    en: [
+      'Copy {count} existing note and its images to the local project? The browser copy will remain.',
+      'Copy {count} existing notes and their images to the local project? The browser copy will remain.'
+    ]
+  },
+  copyNotes: { zh: '复制到项目', en: 'Copy to project' },
+  autoStorage: { zh: '批注自动保存到本机', en: 'Notes are saved on this computer' },
+  project: { zh: '本地项目', en: 'Local project' },
+  projectStorage: { zh: '批注保存在项目目录', en: 'Notes are saved in the project folder' },
+  projectSaved: { zh: '已保存到本地项目', en: 'Note saved to the local project' },
+  helpProject: {
+    zh: '批注和图片保存在项目目录。用相同模型、清单和项目目录重新启动即可恢复。打开其他本地文件时使用浏览器存储。发送给 Agent 需要单独确认。',
+    en: 'Notes and images are stored in the project folder. Restart with the same model, manifest and folder to resume. Files opened in the browser use browser storage. Sending to an agent requires separate confirmation.'
   },
   persistent: {
     zh: '批注保存在此浏览器',

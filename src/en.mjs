@@ -119,8 +119,16 @@ export const en = {
   PNG_HEADER: 'The screenshot or reference is not a PNG.',
   PNG_TRUNCATED: 'The PNG data is incomplete.',
   PORT_IN_USE: 'The port is in use. Try --port 0.',
+  PROJECT_INVALID:
+    'Invalid project directory or snapshot. Check the backup or choose a new project directory.',
   PUBLISH_BUSY: 'Another revision is being checked.',
   READINESS_FAILED: 'Startup check failed for {0}',
+  NO_BACKGROUND: 'No active background workbench. Stop a foreground server with Ctrl+C.',
+  MODEL_COPY_FAILED: 'Could not store a local copy. Check the files or open in the browser only.',
+  MODEL_COPY_LIMIT:
+    'The model and manifest together exceed 256 MiB. Open in the browser only or use the CLI.',
+  RECENT_UNAVAILABLE:
+    'Could not reopen this project. Start with the original model and manifest to reconnect them.',
   REFERENCE_FORMAT: 'Choose a PNG, JPEG or WebP file of at most 32 MiB.',
   REPLY_LIMIT: 'This submission already has 1000 replies.',
   REQUEST_LIMIT: 'Wait for the current requests to finish.',
@@ -153,7 +161,8 @@ export const en = {
   STATE_CHANGED: 'The session changed. Check it again.',
   STOP_TIMEOUT: 'Timed out waiting for the workbench to stop.',
   STOP_UNCONFIRMED: 'The workbench did not confirm shutdown.',
-  STORAGE_CONFLICT: 'Another tab changed this review. Export your copy before refreshing.',
+  STORAGE_CONFLICT:
+    'Another session changed this review. Export saved notes and copy any draft text before refreshing.',
   SUBMISSION_CHANGED: 'Submission changed',
   SURFACE_INCOMPLETE: 'Incomplete triangle mesh for {0}',
   SURFACE_INDEX: 'Triangle index out of bounds for {0}',

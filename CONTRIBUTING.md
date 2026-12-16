@@ -44,7 +44,7 @@ npm run bundle
 
 在源码目录运行 `npm run bundle` 会从同一份 Skill 和运行程序生成独立 Skill ZIP 与源码 ZIP，并写入只含本次两个下载文件的 `dist/SHA256SUMS`。前者仅带启动、检视和交接所需的文件。新增文件后请核对 `tools/bundle.mjs` 的清单。用全新目录验证解压安装，避免混入已有依赖。npm 的 tgz 不含完整源码锁文件，重新打包请用源码 ZIP。
 
-CI 在 Node.js 22 和 24 上运行 `npm run test:coverage`。它运行与 `npm test` 相同的测试，对 `src/diff.mjs`、`src/heatmap.mjs`、`bin/bridge.mjs`、`bin/mcp.mjs`、`web/documents.mjs` 和 `web/workbench.mjs` 逐文件检查分支覆盖率。任一文件低于 90% 或缺少记录时检查失败。此报告只统计由 Node 加载的模块，页面交互与 Worker 的行为通过独立的 Chromium 作业验证。
+CI 在 Node.js 22 和 24 上运行 `npm run test:coverage`。它运行与 `npm test` 相同的测试，对 `src/diff.mjs`、`src/heatmap.mjs`、`bin/bridge.mjs`、`bin/mcp.mjs`、`bin/project-store.mjs`、`bin/workspace.mjs`、`bin/catalog.mjs`、`web/documents.mjs` 和 `web/workbench.mjs` 逐文件检查分支覆盖率。任一文件低于 90% 或缺少记录时检查失败。此报告只统计由 Node 加载的模块，页面交互与 Worker 的行为通过独立的 Chromium 作业验证。
 
 浏览器测试的依赖单独锁定在 `test/package-lock.json`，无需给本机工作台或 Skill 安装 Playwright。已安装系统浏览器时可跳过下载并指定 `CHROME_PATH`。
 

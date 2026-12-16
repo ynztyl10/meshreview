@@ -6,7 +6,8 @@ import { canonical, hash } from './diff.mjs'
 import { validateReview, toMarkdown } from './review.mjs'
 import { matchesReport } from './report.mjs'
 
-const MiB = 1024 ** 2, maxZip = 128 * MiB, maxIssues = 200
+const MiB = 1024 ** 2, maxIssues = 200
+export const maxZip = 128 * MiB
 const encoder = new TextEncoder()
 const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
 const pngPath = /^(?:images|references)\/[a-f0-9-]{36}\.png$/

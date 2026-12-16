@@ -2,13 +2,13 @@ import { failure } from '/src/errors.mjs'
 import { describe, t, language, list, initLanguage } from './language.mjs'
 import { $, el, button, p, row, close, dialog, fileInput, field } from './dialog.mjs'
 import { openComparison } from './compare.mjs'
-import { loadWorkbench } from './transport.mjs'
+import { startup, loadWorkbench } from './transport.mjs'
 import { icon } from './icons.mjs'
 import { createWorkbench } from './workbench.mjs'
 import * as db from './storage.mjs'
 import { createViewer } from '/src/viewer.mjs'
 import { parseManifest } from '/src/model.mjs'
-import { buildReview, toMarkdown } from '/src/review.mjs'
+import { buildReview, toMarkdown, validateReview } from '/src/review.mjs'
 import { exportZip, importZip } from '/src/archive.mjs'
 import { connectAgent } from './agent.mjs'
 
@@ -26,12 +26,19 @@ function error(e){
   else notify(describe(e))
 }
 
-let viewer,startupError,marking=false,expanded=null
+let viewer,startupError,viewerFailed=false,recent,options,marking=false,expanded=null
 let rows=[],pins=[],urls=[],refURL=null
 const work=createWorkbench({
   storage:db, lock, render,
-  load:(bytes,parts)=>viewer.load(bytes,parts),
-  connect:(connection,model)=>connectAgent(connection,model,{notify,error,comparison})
+  load:(bytes,parts)=>{
+    if(!viewer){
+      viewerFailed=true
+      viewer=createViewer($('model'),{onPick:pick,onChange:sync})
+      viewerFailed=false
+    }
+    return viewer.load(bytes,parts)
+  },
+  connect:(connection,model,project)=>connectAgent(connection,model,{notify,error,comparison,project,storage:db})
 })
 const sampleLabels=new Map([
   ['Body@1','body'],['Cap@1','cap'],['Grip@1','grip'],['Shutter@1','shutter'],
@@ -57,6 +64,7 @@ function lock(){
     $(id).disabled=work.blocked||(!model&&id!=='open')
   }
   $('spread').disabled||=!model?.explicit
+  $('home').inert=work.busy
   $('language').disabled=work.busy
   $('side').inert=work.busy
   $('help').disabled=work.busy
@@ -300,7 +308,7 @@ $('editor').onsubmit=async e=>{
     if(!await work.save(fields,hit=>picture(viewer.capture(),hit)))return
     endEdit()
     $('notes').querySelector('.current')?.scrollIntoView({block:'nearest'})
-    notify(work.current.revision!==undefined?t('saved'):t('tempSaved'))
+    notify(t(work.current.project?'projectSaved':work.current.revision!==undefined?'saved':'tempSaved'))
   }catch(e){error(e)}
 }
 function removeIssue(i){
@@ -376,22 +384,90 @@ function comparison(proposal) {
   const {model,manifest,baseBytes,sampleBytes}=work.current
   return openComparison({viewer,model,manifest,baseBytes,sampleBytes,active:work.active,issues,display},proposal)
 }
+function rememberPage(state){
+  const url=new URL(location.href)
+  url.hash=''
+  history.replaceState(state,'',url)
+}
+async function resume(item){
+  close()
+  try{
+    if(await work.open(()=>recent.open(item))){
+      rememberPage({recent:item.id})
+      if(issues().length)tab(true)
+      await offerMigration(work.current)
+    }
+  }catch(e){
+    dialog(t('openFailed'),p(describe(e),'alert'),row(button(t('ok'),close)))
+  }
+}
+async function showHome(){
+  document.body.classList.add('at-home')
+  $('home').hidden=false
+  $('home-list').replaceChildren()
+  $('home-resume').hidden=true
+  rememberPage(null)
+  await showRecent(undefined,true)
+}
+async function showRecent(items,home=false){
+  try{
+    items??=await recent.list()
+    const cards=items.map(item=>{
+      const open=button('',()=>resume(item),'recent-open')
+      const date=new Date(item.updated).toLocaleDateString(language,{month:'short',day:'numeric',year:'numeric'})
+      const [model,manifest]=item.id.split('-')
+      const detail=(item.parts||t('meshMode'))+' · '+model.slice(0,8)+(item.parts?' / '+manifest.slice(0,8):'')
+      open.append(el('strong','',item.name),el('small','',detail),el('small','',date))
+      open.title=item.name+' · '+detail
+      const forget=button(t('forget'),async()=>{
+        try{
+          await recent.forget(item.id)
+          if(history.state?.recent===item.id)rememberPage(null)
+          if(forget.isConnected&&(home||$('modal').open))await showRecent(undefined,home)
+        }catch(e){error(e)}
+      },'link')
+      return el('div','recent-item',open,forget)
+    })
+    if(home){
+      $('home-resume').hidden=!items.length
+      $('home-resume').onclick=()=>resume(items[0])
+      $('home-list').replaceChildren(...(items.length?cards:[p(t('noRecent'))]))
+      return
+    }
+    dialog(t('recent'),p(t(cards.length?'recentHint':'noRecent')),...cards,
+      row(button(t('openModel'),openModel),button(t('continueModel'),close,'primary')))
+  }catch(e){error(e)}
+}
 function openModel(){
   const file=fileInput('.glb','glb-file'),parts=fileInput('.json','parts-file')
-  const load=button(t('open'),async()=>{
+  async function load(keep){
     const source=file.files[0],listing=parts.files[0]
     if(!source){file.click();return}
     close()
     try{
-      await work.open(async()=>({
-        options:{name:source.name}, bytes:await source.arrayBuffer(),
-        manifest:listing?parseManifest(await listing.text()):null
-      }))
+      let saved
+      const opened=await work.open(async()=>{
+        const manifest=listing?parseManifest(await listing.text()):null
+        if(keep)saved=await recent.copy(source,listing)
+        return {options:{name:source.name},bytes:await source.arrayBuffer(),manifest,project:saved?.project}
+      })
+      if(!opened)return
+      rememberPage(saved?{recent:saved.id}:null)
+      if(issues().length)tab(true)
+      if(keep)await offerMigration(work.current)
     }
-    catch(e){dialog(t('openFailed'),p(describe(e),'alert'),row(button(t('retry'),openModel)))}
-  },'primary')
-  dialog(t('localTitle'),p(t('localInfo')),
-    ...field(t('glb'),file),...field(t('manifest'),parts),row(button(t('startup'),()=>{close();boot()}),load))
+    catch(e){dialog(t('openFailed'),p(viewerFailed?t('startupFailed'):describe(e),'alert'),row(button(t('retry'),openModel)))}
+  }
+  const navigation=[]
+  if($('home').hidden){
+    if(options?.home)navigation.push(button(t('home'),()=>{close();showHome()},'accent'))
+    if(recent)navigation.push(button(t('recent'),()=>showRecent(),'accent'))
+  }
+  const buttons=recent?[button(t('browserOnly'),()=>load(false)),button(t('keepLocal'),()=>load(true),'primary')]:
+    [button(t('open'),()=>load(false),'primary')]
+  if(!options?.home)buttons.unshift(button(t('startup'),()=>{close();boot()}))
+  dialog(t('localTitle'),...navigation,p(t(recent?'copyInfo':'localInfo')),
+    ...field(t('glb'),file),...field(t('manifest'),parts),row(...buttons))
 }
 
 function modelLabels(){
@@ -402,7 +478,8 @@ function modelLabels(){
     partLabels.set(id,key?t(key):anonymous?t('nodeLabel',{index:nodes[0]}):label||id)
   }
   const explicit=model.explicit
-  $('storage').textContent=t(revision===undefined?'temporary':work.hasTemporary?'otherTemporary':'persistent')
+  $('workspace-label').textContent=t(work.current.project?'project':'local')
+  $('storage').textContent=t(work.current.project?.automatic?'autoStorage':work.current.project?'projectStorage':revision===undefined?'temporary':work.hasTemporary?'otherTemporary':'persistent')
   $('filename').textContent=$('filename').title=model.name
   $('badge').hidden=!sampleBytes
   $('parts-tab').querySelector('span').textContent=t(explicit?'parts':'nodes')
@@ -415,6 +492,8 @@ function modelLabels(){
 }
 function render({revision},opened){
   if(opened){
+    $('home').hidden=true
+    document.body.classList.remove('at-home')
     startupError=undefined
     modelLabels()
     if(revision===undefined)notify(t('storageFailed'))
@@ -433,14 +512,55 @@ function showStartupStatus(){
     return
   }
   const detail=describe(startupError)
-  $('busy').textContent=viewer?detail:t('startupFailed')+' '+detail
+  $('busy').textContent=viewerFailed?t('startupFailed')+' '+detail:detail
 }
-async function boot(){
-  try{await work.open(loadWorkbench)}
-  catch(e){
+$('home-open').onclick=openModel
+$('home-sample').onclick=()=>boot(false,true)
+async function boot(initial=false,sample=false){
+  try{
+    const state=initial?history.state:null
+    const requested=initial&&location.hash.startsWith('#project=')?location.hash.slice(9):null
+    if(initial||!options)({options,recent}=await startup())
+    if(recent&&(requested||state?.recent)){
+      const items=await recent.list()
+      const item=items.find(i=>i.id===(requested||state.recent))
+      if(options.home)await showHome()
+      if(item)return resume(item)
+      if(requested)throw failure('RECENT_UNAVAILABLE')
+    }
+    if(options.home&&!sample&&!state?.sample)return showHome()
+    if(!await work.open(()=>loadWorkbench(options)))return
+    rememberPage(options.home?{sample:true}:null)
+    const base=work.current
+    if(recent&&!base.sampleBytes&&!base.model.explicit&&base.revision===null){
+      const list=await recent.list()
+      if(base!==work.current||work.blocked||$('modal').open)return
+      const choices=list.filter(i=>i.id.startsWith(base.model.modelSha256+'-')&&i.parts)
+      if(choices.length)return showRecent(choices)
+    }
+    await offerMigration(base)
+  }catch(e){
     error(e)
     if(!work.current){startupError=e;showStartupStatus()}
   }
+}
+async function offerMigration(base){
+    // Keep older browser data intact. Migration is always an explicit copy.
+    if(base.project?.automatic && base.revision===null){
+      const saved=await db.read(base.model).catch(()=>null)
+      if(!saved?.review?.issues?.length||work.current!==base||work.blocked||$('modal').open)return
+      const review=validateReview(saved.review,base.model)
+      const copy=async()=>{
+        close()
+        try{
+          const latest=await db.read(base.model)
+          if(!latest||latest.revision!==saved.revision)throw failure('STORAGE_CONFLICT')
+          if(await work.replace(base,{review,images:saved.images})){tab(true);notify(t('imported',{count:review.issues.length}))}
+        }catch(e){error(e)}
+      }
+      dialog(t('legacyTitle'),p(t('legacyInfo',{count:review.issues.length})),
+        row(button(t('cancel'),close),button(t('copyNotes'),copy,'primary')))
+    }
 }
 function onFile(id,action){
   $(id).onchange=async event=>{
@@ -480,10 +600,10 @@ $('putback').onclick=()=>{for(const id of viewer.snapshot().detached)viewer.togg
 for(const b of all('[data-view]'))b.onclick=()=>viewer?.setView(b.dataset.view)
 for(const b of all('[data-color]'))b.onclick=()=>viewer?.setBackground(b.dataset.color)
 $('help').onclick=()=>dialog(t('helpTitle'),
-  ...['helpView','helpPin','helpSend','helpCompare','helpStorage'].map(key=>p(t(key))),
+  ...['helpView','helpPin','helpSend','helpCompare',recent&&work.current?.project?'localCopyHelp':work.current?.project?'helpProject':'helpStorage'].map(key=>p(t(key))),
   row(button(t('ok'),close,'primary')))
 document.addEventListener('keydown',event=>{
-  if(event.ctrlKey||event.metaKey||event.altKey||event.repeat||!work.current||work.blocked||$('modal').open||
+  if(!$('home').hidden||event.ctrlKey||event.metaKey||event.altKey||event.repeat||!work.current||work.blocked||$('modal').open||
       ['INPUT','TEXTAREA','SELECT'].includes(event.target.tagName))return
   if(event.key==='Escape')mode(false)
   if(event.key.toLowerCase()==='f')viewer.fit()
@@ -494,6 +614,7 @@ window.addEventListener('beforeunload',event=>{
 })
 initLanguage($('language'),()=>{
   $('toast').hidden=true
+  if(!$('home').hidden){showHome();return}
   if(!work.current){
     showStartupStatus()
     return
@@ -515,8 +636,7 @@ initLanguage($('language'),()=>{
 })
 lock()
 try{
-  viewer=createViewer($('model'),{onPick:pick,onChange:sync})
-  await boot()
+  await boot(true)
 }catch(e){
   startupError=e
   showStartupStatus()

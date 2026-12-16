@@ -71,8 +71,8 @@ async function invoke(session, tool, args, signal) {
 }
 
 /** @param {import('./bridge.mjs').SessionOptions} [options] */
-export async function runMcp({ file, parts, port, root } = {}) {
-  const session = await createReviewSession({ file, parts, port, root })
+export async function runMcp({ file, parts, port, root, project, automatic } = {}) {
+  const session = await createReviewSession({ file, parts, port, root, project, automatic })
   const input = createInterface({ input: process.stdin, crlfDelay: Infinity, terminal: false })
   const output = process.stdout
   const pending = new Map()
