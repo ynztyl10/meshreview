@@ -23,8 +23,9 @@ node bin/meshreview.mjs start --install "model.glb"
 node bin/meshreview.mjs start --install "model.glb" --parts "parts.json"
 ```
 
-- 第一条用内置九件相机。只有 GLB 时按网格节点只读检视。有匹配清单时可单件拆装、展开和勾选修改范围。用户指定模型时，确保 `sample=false` 并核对 `name`、`mode`、`count`。
-- 启动成功返回 JSON。把 `url` 原样发给用户，保留 `session`，无需自动打开浏览器。服务在运行命令的机器上监听 127.0.0.1。远程沙盒需要同端口转发，访问地址须保留 127.0.0.1 和服务实际端口。不要擅自开放外网。重复使用同一台时优先复用已确认的链接。
+- 第一条返回 `mode=home`，首页可打开模型、继续上次审阅或体验内置九件相机。只有 GLB 时按网格节点只读检视。有匹配清单时可单件拆装、展开和勾选修改范围。用户指定模型时，确保 `sample=false` 并核对 `name`、`mode`、`count`。
+- 需要复用首页服务时用 `node bin/meshreview.mjs open --install "model.glb"`，保留返回网址中的项目片段。pnpm 工程可用 `pnpm install --frozen-lockfile` 后执行 `pnpm start` 前台启动，或 `pnpm open "model.glb"` 获取模型链接。
+- 后台启动成功返回 JSON。把 `url` 原样发给用户，保留 `session`，无需自动打开浏览器。服务在运行命令的机器上监听 127.0.0.1。远程沙盒需要同端口转发，访问地址须保留 127.0.0.1 和服务实际端口。不要擅自开放外网。重复使用同一台时优先复用已确认的链接。
 - `--install` 在缺依赖且目录干净时用 npm 安装锁定依赖，安装需要缓存或网络。`node bin/meshreview.mjs doctor` 只检查环境。仅需安装时加 `--install`。缺 Node、包不完整、权限不足或网络失败时，指出具体条件。不要清空已有依赖、安装全局同名包或改用户配置。
 - 需要指定端口时用 `--port 0` 自动分配或指定未占用端口。停止本次服务用 `node bin/meshreview.mjs stop SESSION`，替换为启动返回值。使用 `--browser-only` 可沿用按端口隔离的浏览器存储。
 - 指定模型时首次保存自动创建本地项目。用相同模型和清单重新启动可恢复。普通启动不指定模型时可以从最近项目继续。用户需要独立记录时，使用指定的本地目录，追加 `--project "目录"`。重启时复用相同模型、清单和目录。先前的浏览器记录可由用户导出 ZIP 后导入。项目中含截图和参考图，不要提交到代码仓库或上传。恢复项目不代表用户同意交接。
@@ -39,7 +40,7 @@ node bin/meshreview.mjs start --install "model.glb" --parts "parts.json"
 
 ## ZIP 交接和核对修订
 
-普通启动时，网页批注保存在浏览器。用户需要导出交接包并把文件交给你。该操作不会自动唤醒 Agent。原始模型和原清单另行提供。只有批注没有匹配的原模型时，可读文字和图片，明确说明尚未验证身份，勿据此修改。初次只需读包时可先运行 `node bin/meshreview.mjs doctor --install`。
+普通工作台可使用本地项目或浏览器存储。用户需要导出交接包并把文件交给你。该操作不会自动唤醒 Agent。原始模型和原清单另行提供。只有批注没有匹配的原模型时，可读文字和图片，明确说明尚未验证身份，勿据此修改。初次只需读包时可先运行 `node bin/meshreview.mjs doctor --install`。
 
 ```sh
 node bin/meshreview.mjs review "base.glb" --parts "parts.json" --review "notes.zip"

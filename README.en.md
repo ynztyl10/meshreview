@@ -42,21 +42,28 @@ Open the returned `url` and keep the `session` value. The first install needs an
 4. Use **Export** and share the ZIP with the reviewer. Supply the original model and manifest separately. Sample notes stay in this browser until you export them. To replay an issue, load the same files, then select **Notes → Import ZIP**. Back up existing notes before replacing them.
 5. Click the issue to restore its view and select **Compare** to compare the revision against that issue.
 
-### Resume a review across sessions
+### Start the workbench with pnpm
 
-Use a checkout with project support. The v0.2.0-alpha.3 release and earlier versions use browser storage.
+These commands apply to a checkout or archive with the new home screen. The v0.2.0-alpha.3 downloads above still use the old launch flow. Use one package manager per installation.
 
 ```sh
-node bin/meshreview.mjs start "model.glb"
-node bin/meshreview.mjs start
+pnpm install --frozen-lockfile
+pnpm start
 ```
 
-Use the first command to open a model. Add `--parts "parts.json"` for a manifest. The first saved note creates a project. Next time, run the second command and select a recent project. **Open model → Recent projects** shows the latest ten. Removing a project from the list clears the file association and keeps its notes.
+Open the printed loopback URL. Choose **Open model**, **Resume last review** or **Try the sample camera**. No model loads at startup. Stop the foreground service with Ctrl+C.
 
-- Matching uses GLB contents and the normalized manifest. Start with the original files after a move or rename to restore the link. Different contents under the same name stay separate. When starting without a manifest, you can choose a recent matching manifest project or continue in separate node mode. Keep the original files. They are neither copied nor modified.
+- **Keep a copy and open** stores the GLB and optional manifest on the computer running MeshReview, up to 256 MiB combined. **Browser only** keeps the model in the browser and notes in the original site storage.
+- Run `pnpm open "model.glb" --parts "parts.json"` in a second terminal. Omit `--parts` for node mode. This returns a model link on the most recently started home server for this user or launches one in the background. Follow the link to open the project without disturbing other tabs.
+- For background use, run `pnpm meshreview start` and `pnpm meshreview stop`. Use `pnpm meshreview stop SESSION` for a specific instance. The previous `start model.glb` command remains supported. Projects with MeshReview installed as a local dependency can use `pnpm exec meshreview start`.
+- Recent projects shows up to ten entries. Removing an entry keeps notes and any local model copy. Reopening the original files restores the association.
+
+### Resume a review across sessions
+
+- Matching uses GLB contents and the normalized manifest. Start with the original files after a move or rename to restore the link. Different contents under the same name stay separate. When starting without a manifest, you can choose a recent matching manifest project or continue in separate node mode. The CLI references original files by path. Keep those files available.
 - Automatic projects live under `projects/` in the app data folder. The defaults are `~/Library/Application Support/MeshReview` on macOS, `%LOCALAPPDATA%/MeshReview` on Windows and `$XDG_DATA_HOME/meshreview` or `~/.local/share/meshreview` on Linux. Override the root with `MESHREVIEW_HOME`. Each local `recent.json` holds the source paths.
 - Use `--project "./camera-review"` for an independent review outside the recent list. Foreground and MCP sessions support project storage. MCP is bound to its startup model and cannot browse the list.
-- In an empty automatic project, you can copy matching notes from the original browser and port. The originals remain intact. For another port, export a ZIP from the original browser first. Import replaces the current review. Use `--browser-only` for legacy behavior. The sample and files picked in the browser default to browser storage.
+- In an empty automatic project, you can copy matching notes from the original browser and port. The originals remain intact. For another port, export a ZIP from the original browser first. Import replaces the current review. Use `--browser-only` for legacy behavior. The sample camera uses browser storage.
 - The first save binds the folder to the model and manifest contents. Use a trusted local filesystem with hard links. The service normally retains the latest two complete v1 ZIPs under `.meshreview/`. The previous copy may still contain deleted images. Keep this folder out of version control and public sync. Export separate backups for long-term history.
 - On conflict, copy draft text before refreshing. Interrupted writes leave temporary files that the reader ignores. If the latest ZIP is corrupt, the service reports an error and leaves it in place. Stop all related sessions, back up the folder, then import the last good ZIP into a new project.
 - MCP sharing requires a separate confirmation. Drafts, submissions, replies and proposed revisions stay in the current session.
