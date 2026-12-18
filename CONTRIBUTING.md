@@ -68,28 +68,17 @@ npm run check:browser
 - 报告问题时请使用合成模型。避免附上真实项目的修改包、私有文件名、凭证或浏览器存储。
 - 本地打包用 `npm pack --dry-run` 核对清单。发版前在空目录分别验证源码和实际安装包，复核依赖、许可证、离线运行、文件白名单和网络请求。
 
-## npm 分发与首次发布
+## npm 与 GitHub 同步发布
 
 npm 和 pnpm 使用同一个 `meshreview` 包。发布目录由根 `package.json` 的 `files` 指定。开发工具、测试、截图和 Skill 单独随 GitHub 下载包分发。更新版本时同步根锁文件。预览版使用 `x.y.z-alpha.N` 和 `publishConfig.tag=alpha`，稳定版使用 `x.y.z` 和 `latest`。
 
 在 Linux 上使用 Node.js 24、npm 11.5.1+ 和 pnpm 11.25.0。先按上文安装浏览器测试依赖和 Chromium，再运行 `npm run check:package`。检查会比对实际打包清单，在 Git 工作区还会检查文件是否已跟踪。它在临时目录测试 npm 和 pnpm 全局安装、`pnpm dlx` 与端口复用，使用安装后的工作台加载示例和指定模型、导入旧 ZIP、编辑并恢复批注，最后输出 SHA-512。日常检查不执行发布预演。
 
-### 首次发布
+### 发布清单
 
-使用有权管理包名的 npm 账号登录并完成双因素验证。首次发布时保持仓库变量 `NPM_PUBLISH_ENABLED` 未设置。在已合入 `main` 并通过 CI 的干净发布提交上执行以下命令，确认打包摘要与 CI 的安装检查一致。
+1. 确认版本在 npm 上未发布，且合入 `main` 的提交已通过 Checks。使用该提交的干净目录运行 `npm ci --ignore-scripts` 和 `npm run bundle`，在 `dist/` 执行 `sha256sum --check SHA256SUMS`。
+2. 从同一提交创建 GitHub Release 草稿。标签使用 `v` 加根包版本，预览版勾选 Pre-release，稳定版取消勾选。附上 `dist/` 中同版本的 `-skill.zip`、`-source.zip` 和 `SHA256SUMS`。GitHub 自动生成的源码包不能替代这些附件。
+3. 发布 Release 后查看 Publish npm package。工作流会重跑检查，核对标签保护、提交是否在 `main` 历史中、版本、渠道和已验证安装包的 SHA-512，再预演并发布同一个文件。普通推送、PR 和草稿不会发布。若工作流失败，先核实 npm 是否已有该版本，避免重复发布。
+4. 预览版用 `npm view meshreview@alpha version dist.integrity` 对照安装测试输出，运行 `pnpm dlx meshreview@alpha doctor`，再按 README 从空目录体验相机示例。稳定版将 `alpha` 换成 `latest`。
 
-```sh
-npm whoami --registry=https://registry.npmjs.org/
-npm pack --ignore-scripts --json
-npm publish ./meshreview-0.3.0-alpha.1.tgz --ignore-scripts --access public --tag alpha --dry-run
-```
-
-确认预演结果后，去掉最后一行的 `--dry-run` 再执行一次。发布后用 `npm view meshreview@alpha version dist.integrity` 核对版本和摘要，用 `pnpm dlx meshreview@alpha doctor` 验证公共安装。
-
-### 后续自动发布
-
-1. 在 GitHub 为 `v*` 标签配置生效的规则集，限制创建、修改和删除。在 `npm` Environment 中只允许发布标签部署。
-2. 在 npm 的 [Trusted Publisher](https://docs.npmjs.com/trusted-publishers/) 中选择 GitHub Actions，填写所有者 `ynztyl10`、仓库 `meshreview`、工作流 `publish.yml` 和环境 `npm`。准备好下一次发布时再绑定，并启用仓库变量 `NPM_PUBLISH_ENABLED=true`。无需长期 npm Token。
-3. 用已合入 `main` 的提交创建受保护的版本标签并发布 GitHub Release。标签为 `v` 加包版本，预览版勾选 Pre-release，稳定版取消勾选。
-
-工作流会重跑完整检查。仅发布任务拥有 OIDC 权限。它要求受保护的标签和 `main` 历史中的提交，核对版本、渠道和已测试安装包的 SHA-512，再对同一个文件预演并发布。普通推送、PR 和草稿 Release 不发布。
+仓库使用 npm [Trusted Publisher](https://docs.npmjs.com/trusted-publishers/)，绑定 `ynztyl10/meshreview` 的 `publish.yml` 与 `npm` 环境。仅发布任务拥有 OIDC 权限。请保留 `v*` 标签保护和环境的标签限制。仓库变量 `NPM_PUBLISH_ENABLED=true` 控制自动发布，无需长期 npm Token。

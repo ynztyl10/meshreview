@@ -1,33 +1,39 @@
 # MeshReview
 
-[中文](README.md) · [Download the agent Skill](https://github.com/ynztyl10/meshreview/releases/download/v0.2.0-alpha.3/meshreview-0.2.0-alpha.3-skill.zip) · [Release and checksums](https://github.com/ynztyl10/meshreview/releases/tag/v0.2.0-alpha.3) · [MIT](LICENSE)
+[中文](README.md) · [![npm preview](https://img.shields.io/npm/v/meshreview/alpha?label=npm%20alpha)](https://www.npmjs.com/package/meshreview) [![Checks](https://github.com/ynztyl10/meshreview/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/ynztyl10/meshreview/actions/workflows/checks.yml) · [MIT](LICENSE)
 
-Ask for a blue lens. Get back a blue lens **and an orange ring**. MeshReview shows both edits from the same angle and flags the ring as outside the scope of the request.
+**You asked an agent for a blue lens. Why did the ring turn orange too?** MeshReview compares GLB files locally. Pin a note to a surface, choose which parts may change, then check the revision for edits outside that note’s scope.
+
+## Try the nine-part camera
+
+You need Node.js 22+, npm and a desktop browser with WebGL 2. The sample works without an account, a model file or an agent.
+
+```sh
+npx meshreview@alpha
+```
+
+1. Confirm installation if prompted. Open the local URL printed in the terminal. Select **English** if needed, then **Try the sample camera**.
+2. Choose **Compare → Also change the ring**. The sample allows changes to the lens glass only. The material change to `Ring@1` is flagged as out of scope.
+3. Close the result and try **Compare → Change lens glass**. This time only the glass changes and the check passes. Both demos use temporary copies.
+
+Press Ctrl+C to stop. With pnpm, run `pnpm dlx meshreview@alpha`.
 
 ![The revised camera has an unexpected change to the lens ring](docs/compare.png)
 
-MeshReview is a local GLB review tool for people and coding agents. You can point at a seam, attach a photo, and authorize an edit to just one side. The reviewer gets a portable record of the position, camera, assembly state and permitted parts. Both downloads support English and Simplified Chinese. Choose your language in the upper right of the workbench.
+## Open your own model
 
-## Install the preview from npm
+Choose **Open model** on the home screen. Use a self-contained, single-scene GLB 2.0 file with static triangle meshes and embedded PNG or JPEG images. Bake animation, skinning and morph targets first. Expand sparse accessors, embed external resources and disable Draco and Meshopt compression.
 
-Use Node.js 22+ and a WebGL 2 browser. These commands target the npm `alpha` tag. Until the first npm publication, use the GitHub downloads below.
+| Files | Available tools |
+| --- | --- |
+| GLB alone | Inspect, annotate and compare mesh nodes. You can save notes, but they grant no permission to edit the model. |
+| GLB and a [parts manifest](examples/pocket/parts.json) | Also detach, lay out and authorize edits to individual parts. Each mesh node must belong to exactly one part. |
 
-```sh
-pnpm dlx meshreview@alpha
-```
-
-For repeated use, install the CLI globally. If you use npm, replace the first line with `npm install -g meshreview@alpha`.
-
-```sh
-pnpm add -g meshreview@alpha
-meshreview
-```
-
-Open the local URL printed in the terminal. Press Ctrl+C to stop. From a second terminal, run `meshreview open "camera.glb"` and follow the returned model link. The installed CLI works from any directory. Run `meshreview doctor` to check the version.
+MeshReview does not split meshes into parts or repair geometry. [Write a manifest](#write-a-parts-manifest) · [Resume a review](#resume-a-review-across-sessions)
 
 ## 3D heatmaps and MCP
 
-Both the Skill ZIP and source ZIP for v0.2.0-alpha.3 include these features. From the extracted directory containing `bin/meshreview.mjs`, run `node bin/meshreview.mjs start --install` and open the returned URL. Choose **Compare → Deformation heatmap** for the camera example, or **3D heatmap** after checking your own revision.
+Choose **Compare → Deformation heatmap** for the camera example, or **3D heatmap** after checking your own revision.
 
 ![A bulge on the upper right of the locked ring, beside the authorized change to the lens](docs/heatmap.png)
 
@@ -35,33 +41,36 @@ Both the Skill ZIP and source ZIP for v0.2.0-alpha.3 include these features. Fro
 
 For live review, configure a trusted stdio client to run `node /path/to/meshreview/bin/meshreview.mjs mcp`. Call `open_workbench` and use its URL. Save a note and choose **Notes → Send to agent** to share the saved batch, including images. The client may send tool results to a cloud provider. To return revisions, start with `mcp /project/base.glb --parts /project/parts.json --root /project/revisions`. Only relative GLB paths within this directory and changes within one issue's scope are accepted. Replacing a batch clears its replies and revisions. The [MCP guide](docs/mcp.en.md) includes client JSON and tool arguments.
 
-## Give this to an agent
+## Installation and agent setup
 
-> From https://github.com/ynztyl10/meshreview download the v0.2.0-alpha.3 Skill ZIP, verify it against SHA256SUMS, unpack it and follow SKILL.md. Start MeshReview locally with my GLB and parts manifest. Use the sample if I supplied no model. Check the reported model and part count and send me the local URL.
+### Install globally
 
-An agent with access to your computer and terminal can also use the [repository instructions](AGENTS.md). The portable ZIP includes the runtime. Keep the extracted folder together.
+Run `npm install -g meshreview@alpha` or `pnpm add -g meshreview@alpha`. Start `meshreview` from any directory. In a second terminal, run `meshreview open "camera.glb" --parts "parts.json"` and follow the returned model link. Omit `--parts` if you have no manifest. Run `meshreview doctor` to check the installed version.
 
-## Run from source
+### Give this to an agent
 
-Use Node.js 22+, npm and a browser with WebGL 2.
+> Run `npx meshreview@alpha start` on my computer. If I supplied a GLB, append its path and include `--parts` with the manifest path when available. Check `ok`, `mode` and the model details, send me the returned `url` and keep `session` for shutdown. If I supplied no model, I’ll open the sample from the home screen. Keep my files local.
+
+For a portable Skill, choose the matching `-skill.zip` from [GitHub Releases](https://github.com/ynztyl10/meshreview/releases), verify it against the same release’s `SHA256SUMS`, extract it and follow `SKILL.md`. Older releases may open directly into the viewer. See the [repository instructions](AGENTS.md) and [Skill](skills/meshreview/SKILL.md).
+
+### Run from source
+
+These commands use `main`. To reproduce a release, extract its `-source.zip` and start with the dependency installation step.
 
 ```sh
-git clone --depth 1 --branch v0.2.0-alpha.3 https://github.com/ynztyl10/meshreview.git
+git clone --depth 1 https://github.com/ynztyl10/meshreview.git
 cd meshreview
-node bin/meshreview.mjs start --install
+npm ci --ignore-scripts
+npm start
 ```
 
-Open the returned `url` and keep the `session` value. The first install needs an npm cache or a network connection. The server listens on `127.0.0.1`. Browser assets are served locally. Use `node bin/meshreview.mjs stop SESSION` with the session value to stop the background process.
+Open the printed URL. Press Ctrl+C to stop. Foreground and background workbenches listen on `127.0.0.1` only. If the default port 4687 is busy, they choose a free port. Use `--port 0` to request a free port directly. A busy, explicitly selected nonzero port returns `PORT_IN_USE`. Preserve the host and port when forwarding.
 
-1. In **Compare**, try **Change lens glass** and **Also change the ring**. Both demos use copies of the sample.
-2. Click a part to take it out and click again to return it. Drag to orbit and press `F` to fit. **Lay out parts** arranges all parts in a grid.
-3. Press `P` and click a surface. Add a note, check only the parts that may change, then save. The surface you clicked can belong to a different part. An empty list means read-only.
-4. Use **Export** and share the ZIP with the reviewer. Supply the original model and manifest separately. Sample notes stay in this browser until you export them. To replay an issue, load the same files, then select **Notes → Import ZIP**. Back up existing notes before replacing them.
-5. Click the issue to restore its view and select **Compare** to compare the revision against that issue.
+For a background session, run `node bin/meshreview.mjs start` and open the returned `url`. Stop it with `node bin/meshreview.mjs stop SESSION`, replacing SESSION with the returned session ID.
 
-### Start the workbench with pnpm
+### Run from source with pnpm
 
-These commands apply to a checkout or archive with the new home screen. The v0.2.0-alpha.3 downloads above still use the old launch flow. Use one package manager per installation.
+Use one package manager per installation.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -75,7 +84,7 @@ Open the printed loopback URL. Choose **Open model**, **Resume last review** or 
 - For background use, run `pnpm meshreview start` and `pnpm meshreview stop`. Use `pnpm meshreview stop SESSION` for a specific instance. The previous `start model.glb` command remains supported. Projects with MeshReview installed as a local dependency can use `pnpm exec meshreview start`.
 - Recent projects shows up to ten entries. Removing an entry keeps notes and any local model copy. Reopening the original files restores the association.
 
-### Resume a review across sessions
+## Resume a review across sessions
 
 - Matching uses GLB contents and the normalized manifest. Start with the original files after a move or rename to restore the link. Different contents under the same name stay separate. When starting without a manifest, you can choose a recent matching manifest project or continue in separate node mode. The CLI references original files by path. Keep those files available.
 - Automatic projects live under `projects/` in the app data folder. The defaults are `~/Library/Application Support/MeshReview` on macOS, `%LOCALAPPDATA%/MeshReview` on Windows and `$XDG_DATA_HOME/meshreview` or `~/.local/share/meshreview` on Linux. Override the root with `MESHREVIEW_HOME`. Each local `recent.json` holds the source paths.
@@ -101,7 +110,15 @@ Set `MESHREVIEW_LANG=en` in the CLI or MCP process for English help, diagnostics
 
 Copied Markdown and the report in **Download ZIP** use the workbench language. Choose **Legacy ZIP** when sharing with v0.2.0-alpha.2 or earlier. Those versions require a Chinese report. English archives end in `-en.zip`. Legacy archives keep the original filename. The current reader accepts both languages. Live agent submissions retain the original format, so changing languages leaves the sent batch intact.
 
-## Review your own files
+## Practice a handoff with the sample camera
+
+1. In **Compare**, try **Change lens glass** and **Also change the ring**. Both demos use copies of the sample.
+2. Click a part to take it out and click again to return it. Drag to orbit and press `F` to fit. **Lay out parts** arranges all parts in a grid.
+3. Press `P` and click a surface. Add a note, check only the parts that may change, then save. The surface you clicked can belong to a different part. An empty list means read-only.
+4. Use **Export** and share the ZIP with the reviewer. Supply the original model and manifest separately. Sample notes stay in this browser until you export them. To replay an issue, load the same files, then select **Notes → Import ZIP**. Back up existing notes before replacing them.
+5. Click the issue to restore its view and select **Compare** to compare the revision against that issue.
+
+## Review your own files from source
 
 ```sh
 node bin/meshreview.mjs start before.glb --parts parts.json
@@ -111,8 +128,19 @@ node bin/meshreview.mjs diff before.glb after.glb --parts parts.json --review no
 
 Replace UUID with an issue ID from `review`. For the diff command, exit code 0 means no out-of-scope or uncertain changes were detected. Code 2 flags an unexpected change or uncertain identity. Code 1 indicates an input or runtime error, including a revision that no longer binds to the original manifest. Check the visual result yourself.
 
-A [parts manifest](examples/pocket/parts.json) maps unique IDs to same-named glTF nodes or explicit node indices. Each mesh node needs exactly one owner. Without a manifest you can inspect and annotate mesh nodes in read-only mode.
+## Write a parts manifest
 
-The alpha accepts static, single-scene GLB 2.0 triangle meshes with embedded PNG or JPEG images. Bake animation, skinning and morph targets first. External resources, sparse accessors, Draco and Meshopt are unsupported. Part movement is for inspection. This tool cannot verify physical assembly, visual quality or the identity of a reviewer.
+A [parts manifest](examples/pocket/parts.json) maps each part ID to a unique glTF node name. Each part includes the node’s entire subtree. Here is a minimal example for two independent nodes.
+
+```json
+{
+  "parts": [
+    { "id": "Housing", "label": "Housing" },
+    { "id": "Dial", "label": "Dial" }
+  ]
+}
+```
+
+You can also set `node` to a zero-based node index. Prefer stable names because indices can change between exports. Part roots must not overlap. Check the final model visually for fit and appearance.
 
 [Contributing](CONTRIBUTING.md) · [Dependencies](THIRD_PARTY.md) · [Report a problem](https://github.com/ynztyl10/meshreview/issues/new)

@@ -1,35 +1,39 @@
 # MeshReview
 
-**给 3D 模型标出问题，限定允许修改的零件，再检查交回来的版本。**
+[English](README.en.md) · [![npm 预览版](https://img.shields.io/npm/v/meshreview/alpha?label=npm%20alpha)](https://www.npmjs.com/package/meshreview) [![构建与测试](https://github.com/ynztyl10/meshreview/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/ynztyl10/meshreview/actions/workflows/checks.yml) · [MIT](LICENSE)
 
-[English quick start](README.en.md) · [下载 Agent Skill](https://github.com/ynztyl10/meshreview/releases/download/v0.2.0-alpha.3/meshreview-0.2.0-alpha.3-skill.zip) · [源码与校验值](https://github.com/ynztyl10/meshreview/releases/tag/v0.2.0-alpha.3) · [MIT](LICENSE)
+**只让 Agent 把镜片调成蓝色，怎么连外圈也变橙了？** MeshReview 在本机对比两版 GLB。你可以直接在模型上标注问题，勾选允许修改的零件，再检查哪些变化超出了这条批注的范围。
 
-只让 Agent 把镜片调成蓝色，结果它把外圈也改成了橙色。MeshReview 会列出两件的变化，指出哪一件超出了这条批注的授权。
+## 试试九件相机
+
+需要 Node.js 22+、npm 和支持 WebGL 2 的桌面浏览器。无需准备模型、注册账号或配置 Agent。
+
+```sh
+npx meshreview@alpha
+```
+
+1. 首次运行按提示确认安装。打开终端打印的本机网址，点击「体验相机示例」。
+2. 点击「版本对比」→「误改了外圈」。示例只允许改镜片，结果会标出外圈 `Ring@1` 的材质变化超出授权。
+3. 点击「完成」，再试「版本对比」→「只改镜片」。这次只有镜片变色，检查通过。两次演示都使用临时副本。
+
+按 Ctrl+C 停止。使用 pnpm 可以直接运行 `pnpm dlx meshreview@alpha`。
 
 ![同视角对比原版和修订版，外圈 Ring@1 的材质变化被标记为超出授权](docs/compare.png)
 
-## 从 npm 安装预览版
+## 打开自己的模型
 
-需要 Node.js 22+ 和支持 WebGL 2 的浏览器。以下命令适用于 npm 的 `alpha` 标签，首次发布前请使用下方 GitHub 下载包。
+在首页选择「打开模型」。支持单场景、自包含的静态 GLB 2.0 三角网格和内嵌的 PNG、JPEG。请先烘焙动画、骨骼与形态键，展开稀疏访问器，关闭 Draco、Meshopt 压缩和外部资源。
 
-```sh
-pnpm dlx meshreview@alpha
-```
+| 手头的文件 | 可以做什么 |
+| --- | --- |
+| 只有 GLB | 按网格节点检视、标记和比较。可以保存批注，批注不授予修改权限。 |
+| GLB 和 [零件清单](examples/pocket/parts.json) | 额外支持逐件拆装、平铺和指定允许修改的零件。每个网格节点须归属到唯一零件。 |
 
-常用时可全局安装，使用 npm 时将第一行换成 `npm install -g meshreview@alpha`。
-
-```sh
-pnpm add -g meshreview@alpha
-meshreview
-```
-
-在浏览器打开终端打印的本机网址。按 Ctrl+C 停止。也可以在另一个终端运行 `meshreview open "camera.glb"`，打开返回的模型链接。已安装的 CLI 可在任意目录使用，无需下载源码。用 `meshreview doctor` 查看安装版本。
+工作台不会自动分件或修复几何。[清单写法](#编写零件清单) · [最近项目与保存位置](#继续上次审阅)
 
 ## 三维热力图和 MCP
 
-v0.2.0-alpha.3 的 Skill 包和源码包都包含这两项功能。解压后进入含有 `bin/meshreview.mjs` 的目录，运行 `node bin/meshreview.mjs start --install`，打开返回的链接。
-
-点「版本对比 → 形变热力图」。这次只允许动镜片，外圈右上角却多了一处凸起。点「只看越界」可以单独检查外圈。拖动模型、调低色阶上限，切换原版与修订版时视角保持不动。自己的 GLB 在「检查改动」之后点「三维热力图」。
+在相机示例中点「版本对比」→「形变热力图」。只允许动镜片，外圈右上角却多了一处凸起。点「只看越界」可以单独检查外圈。拖动模型、调低色阶上限，切换原版与修订版时视角保持不动。自己的 GLB 在「检查改动」之后点「三维热力图」。
 
 ![相机镜片中央和外圈右上角的形变，右侧标明外圈超出授权](docs/heatmap.png)
 
@@ -37,37 +41,43 @@ v0.2.0-alpha.3 的 Skill 包和源码包都包含这两项功能。解压后进�
 - **修改范围**按整件区分授权内、超出授权、待复核。材质或层级变化也会列出，即使测得的表面距离为零。此处仍按单条批注的授权检查。
 - **MCP 交接**由客户端通过 stdio 启动独立会话。保存批注后点击「发送给 Agent」，就能在原批注下看到回复、复核通过范围检查的修订版。普通启动不启用这条通道。见 [配置示例与六个工具](docs/mcp.md)。
 
-## 让 Agent 帮你打开预发布版
+## 安装和交给 Agent 使用
 
-把下面这段话发给能操作本机文件和终端的 Agent。需要 Node.js 22+、npm 和支持 WebGL 2 的浏览器。
+### 常用时全局安装
 
-> 请从 https://github.com/ynztyl10/meshreview 获取 v0.2.0-alpha.3 的 Skill 包，核对 SHA256SUMS，解压后按 SKILL.md 在本机启动。打开我附的 GLB，有零件清单就一起载入，没给模型就用示例。核对模型名称和件数，把实际链接发给我。
+运行 `npm install -g meshreview@alpha` 或 `pnpm add -g meshreview@alpha`。安装后可在任意目录运行 `meshreview`，在另一个终端用 `meshreview open "camera.glb" --parts "parts.json"` 打开模型。没有清单时省略 `--parts`。用 `meshreview doctor` 查看版本。
 
-如果已经有 Skill ZIP，可直接把包发给 Agent。需要长期使用时，将完整的 `meshreview/` 目录交给支持 Skill 的客户端。仓库内也有 [Agent 入口](AGENTS.md) 和 [Skill](skills/meshreview/SKILL.md)。
+### 让 Agent 打开工作台
 
-## 从源码启动
+把下面这段话发给能操作本机文件和终端的 Agent。
 
-下列命令获取 v0.2.0-alpha.3。源码包和 Skill 包均支持简体中文与英文，打开工作台后可在右上角切换语言。
+> 在本机用 `npx meshreview@alpha start` 启动工作台。若我提供了 GLB，在命令末尾加上模型路径，有清单时再加 `--parts` 和清单路径。核对返回的 `ok`、`mode` 和模型信息，把实际 `url` 发给我，保留 `session` 供停止。没有模型时我会从首页选择相机示例。不要上传我的文件。
+
+需要独立 Skill 时，在 [GitHub Releases](https://github.com/ynztyl10/meshreview/releases) 选择与所需版本一致的 `-skill.zip`，用同一版本的 `SHA256SUMS` 校验，解压后按 `SKILL.md` 运行。旧版下载包可能没有工作台首页。仓库内也有 [Agent 入口](AGENTS.md) 和 [Skill](skills/meshreview/SKILL.md)。
+
+### 从源码启动
+
+以下命令使用 `main`。如需复现某个发布版本，可从上面的 Releases 下载同版本的 `-source.zip`，解压后从安装依赖开始。
 
 ```sh
-git clone --depth 1 --branch v0.2.0-alpha.3 https://github.com/ynztyl10/meshreview.git
+git clone --depth 1 https://github.com/ynztyl10/meshreview.git
 cd meshreview
-node bin/meshreview.mjs start --install
+npm ci --ignore-scripts
+npm start
 ```
 
-用浏览器打开终端返回的 `url`。这条命令在干净的项目目录中按锁文件安装所需依赖，随后后台启动服务。首次安装需要 npm 缓存或网络。网页资源和模型都在本地加载，无需账号、MCP 或建模软件。
+打开终端打印的网址，按 Ctrl+C 停止。前台和后台工作台只监听 `127.0.0.1`。默认端口 4687 被占用时会另选端口。指定 `--port 0` 可直接请求空闲端口，指定非零端口被占用时返回 `PORT_IN_USE`。远程转发请保留原端口和 `127.0.0.1` 主机名。
 
-| 操作 | 命令 |
+| 操作 | 在源码目录运行 |
 | --- | --- |
 | 查看环境 | `node bin/meshreview.mjs doctor` |
-| 启动自己的模型 | `node bin/meshreview.mjs start "model.glb" --parts "parts.json"` |
-| 停止本次服务 | `node bin/meshreview.mjs stop SESSION`，把 SESSION 换成启动时返回的值 |
+| 后台启动首页 | `node bin/meshreview.mjs start` |
+| 后台打开指定模型 | `node bin/meshreview.mjs start "model.glb" --parts "parts.json"` |
+| 停止后台服务 | `node bin/meshreview.mjs stop SESSION`，将 SESSION 换成启动时返回的值 |
 
-服务仅监听 `127.0.0.1`，默认端口 4687 被占用时会另选端口。若需远程转发，请保留原端口和 `127.0.0.1` 主机名。喜欢前台运行时，在源码目录执行 `npm ci --ignore-scripts` 和 `npm start`，按 Ctrl+C 停止。
+### 用 pnpm 启动源码
 
-### 用 pnpm 启动工作台
-
-以下命令适用于包含工作台首页的新源码或解压目录。上方 v0.2.0-alpha.3 下载包仍沿用旧入口。在同一目录选择 npm 或 pnpm 安装依赖即可。
+在同一目录选择 npm 或 pnpm 安装依赖即可。
 
 ```sh
 pnpm install --frozen-lockfile
@@ -81,7 +91,7 @@ pnpm start
 - 需要后台运行时使用 `pnpm meshreview start`，用 `pnpm meshreview stop` 停止当前后台首页服务。多实例时用 `pnpm meshreview stop SESSION`。旧的 `start model.glb` 继续支持。将 MeshReview 作为本地依赖安装的项目可用 `pnpm exec meshreview start`。
 - 最近项目展示最近 10 项。移出列表会保留批注和模型副本。原文件通过命令行重新打开时可以恢复批注。示例、独立目录和 MCP 仍支持原有工作流。
 
-### 继续上次审阅
+## 继续上次审阅
 
 - **识别模型**。按 GLB 和规范化清单的内容匹配。重新指定改名或移动后的文件即可恢复。内容不同的同名文件会分开。未指定清单时，已有的清单项目可从列表选择，继续使用节点模式则单独存储。命令行打开只记录原文件路径，请保留原始文件。
 - **存储位置**。自动项目位于应用数据目录下的 `projects/`。macOS 使用 `~/Library/Application Support/MeshReview`，Windows 使用 `%LOCALAPPDATA%/MeshReview`，Linux 使用 `$XDG_DATA_HOME/meshreview` 或 `~/.local/share/meshreview`。可用 `MESHREVIEW_HOME` 指定根目录。`recent.json` 在本机记录模型和清单路径。
@@ -107,9 +117,7 @@ CLI 和 MCP 默认使用中文。给启动进程设置 `MESHREVIEW_LANG=en` 可�
 
 复制的 Markdown 和普通 ZIP 中的修改单跟随工作台语言。与 v0.2.0-alpha.2 或更早版本交接时，在英文界面选择 **Legacy ZIP**，旧版只接受中文修改单。英文包以 `-en.zip` 结尾，兼容包沿用原文件名。新版可导入两种语言的交接包。实时发送给 Agent 时沿用原有格式，切换语言不会改变已发送的批次。
 
-## 先试一台九件相机
-
-在「版本对比」底部点「只改镜片」和「误改了外圈」，可以直接体验两种结果。两次对比使用独立的临时副本。
+## 用相机练习交接批注
 
 ![九个零件展开排列，单独选中镜片](docs/parts.png)
 
@@ -118,20 +126,7 @@ CLI 和 MCP 默认使用中文。给启动进程设置 `MESHREVIEW_LANG=en` 可�
 3. 「导出交接包」会提供截图、可选参考图、Markdown、JSON 和文件摘要。手动把 ZIP、原始 GLB 和原清单交给协作者。复制按钮只写入剪贴板，工作台不会自动通知 Agent。
 4. 协作者载入同一模型和清单，选择「批注 → 导入交接包」。导入会替换当前记录，请先备份。拿到修订版后点击原批注恢复视角，再用「版本对比」选择这条批注和修订文件。
 
-## 使用自己的模型
-
-首页可选择 GLB 和零件清单。命令行也支持旧版的带模型启动方式。
-
-```sh
-npm start -- ./examples/pocket/pocket.glb --parts ./examples/pocket/parts.json
-```
-
-支持单场景、自包含的静态 GLB 2.0 三角网格和内嵌的 PNG、JPEG。请先烘焙动画、骨骼与形态键，展开稀疏访问器，关闭 Draco、Meshopt 压缩和外部资源。暂不自动分件或修复几何。
-
-| 输入 | 操作 |
-| --- | --- |
-| 只有 GLB | 按网格节点选中、标记和比较。批注为只读，无法据此推定真实零件边界。 |
-| GLB 和零件清单 | 按实例拆回、平铺、授权或锁定。每个网格节点需归属到唯一零件。 |
+## 编写零件清单
 
 简单的 `parts.json` 可以只列节点名。以下例子适用于有两个独立节点的模型。
 
@@ -173,5 +168,5 @@ node bin/meshreview.mjs diff before.glb after.glb --parts parts.json --review no
 ## 验证与参与
 
 - 已在 Node.js 22、24 中运行测试。桌面无头 Chromium 已验证相机示例、节点模式、七个视角、拆回、空间批注、跨刷新回放、ZIP 往返、热力图像素与拾取、跨标签页授权、修订替换与撤回。另做了 390 × 844 窄屏模拟。
-- 待验证手机真机、更多导出器与大模型、跨机器交接及外部用户首次使用。当前仅监听 127.0.0.1。此版仅通过 GitHub 分发，未发布 npm。
+- 待验证手机真机、更多导出器与大模型、跨机器交接及外部用户首次使用。当前仅监听 127.0.0.1。
 - [测试与贡献](CONTRIBUTING.md) · [依赖说明](THIRD_PARTY.md) · [问题反馈模板](.github/ISSUE_TEMPLATE/bug_report.md)
