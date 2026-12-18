@@ -48,12 +48,7 @@ export function startSession(options){
   })
 }
 
-async function serve({file,parts,port,project,browserOnly}){
-  const {createServer}=await import('../src/server.mjs')
-  const {prepareWorkspace}=await import('./workspace.mjs')
-  const workspace=await prepareWorkspace(file,parts,project,{browserOnly})
-  const model=workspace.source?.model
-  const server=createServer({file,parts,...(browserOnly?{}:workspace)})
+export async function listenLocal(server,port){
   const listen=async n=>{
     server.listen(n,'127.0.0.1')
     await once(server,'listening')
@@ -63,7 +58,16 @@ async function serve({file,parts,port,project,browserOnly}){
     if(e.code!=='EADDRINUSE'||port!==undefined)throw e
     await listen(0)
   }
-  const url='http://127.0.0.1:'+server.address().port+'/'
+  return 'http://127.0.0.1:'+server.address().port+'/'
+}
+
+async function serve({file,parts,port,project,browserOnly}){
+  const {createServer}=await import('../src/server.mjs')
+  const {prepareWorkspace}=await import('./workspace.mjs')
+  const workspace=await prepareWorkspace(file,parts,project,{browserOnly})
+  const model=workspace.source?.model
+  const server=createServer({file,parts,...(browserOnly?{}:workspace)})
+  const url=await listenLocal(server,port)
   for(const path of ['/boot.json','/',...(model?['/model.glb']:[]),'/app.mjs','/three/three.module.js']){
     const response=await fetch(new URL(path,url),{method:'HEAD',redirect:'error',signal:AbortSignal.timeout(3000)})
     if(!response.ok)throw failure('READINESS_FAILED', path)

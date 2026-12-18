@@ -4,7 +4,7 @@ import { failure } from '../src/errors.mjs'
 import { localDiagnostic } from './diagnostics.mjs'
 import { parseArgs } from 'node:util'
 import { runtime } from './runtime.mjs'
-import { startSession, stopSession } from './session.mjs'
+import { listenLocal, startSession, stopSession } from './session.mjs'
 
 const usage=`MeshReview · ${textFor('title')} · Node.js 22+
 
@@ -74,18 +74,16 @@ async function main(){
   const {prepareWorkspace}=await import('./workspace.mjs')
   const workspace=await prepareWorkspace(pos[0],v.parts,v.project,{browserOnly})
   const server=createServer({file:pos[0],parts:v.parts,...workspace})
+  const url=await listenLocal(server,port)
   server.once('error',e=>{
     console.error(JSON.stringify({ok:false,...localDiagnostic(e)}))
     process.exitCode=1
   })
-  server.listen(port??4687,'127.0.0.1',async()=>{
-    const url='http://127.0.0.1:'+server.address().port+'/'
-    if(workspace.home){
-      try{await (await import('./launcher.mjs')).advertise(url,workspace.home)}
-      catch(error){console.error(JSON.stringify(localDiagnostic(error)))}
-    }
-    console.log('MeshReview  '+url)
-  })
+  if(workspace.home){
+    try{await (await import('./launcher.mjs')).advertise(url,workspace.home)}
+    catch(error){console.error(JSON.stringify(localDiagnostic(error)))}
+  }
+  console.log('MeshReview  '+url)
 }
 try{await main()}catch(e){
   const payload=localDiagnostic(e)

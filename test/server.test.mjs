@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto'
 import { once } from 'node:events'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
+import { createServer as createListener } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -51,21 +52,50 @@ test('only supported server preferences override browser language negotiation', 
   }
 })
 
-test('CLI without a model serves an independent workbench with an on-demand example', {timeout:10000}, async t => {
-  const dataHome=mkdtempSync(join(tmpdir(),'mr-empty-'))
-  t.after(()=>rmSync(dataHome,{recursive:true,force:true}))
-  const child = spawn(process.execPath, [cli,'--port','0'],{env:{...process.env,MESHREVIEW_HOME:dataHome}})
+async function launchHome(t, ...args) {
+  const dataHome = mkdtempSync(join(tmpdir(), 'mr-port-'))
+  const env = {...process.env, MESHREVIEW_HOME:dataHome}
+  t.after(() => rmSync(dataHome, {recursive:true, force:true}))
+  const run = (...args) => spawnSync(process.execPath, [cli, ...args], {env, encoding:'utf8', timeout:4000})
+  const child = spawn(process.execPath, [cli, ...args], {env})
   const exit = once(child, 'exit')
   t.after(() => { child.kill(); return exit })
   let log = ''
   child.stderr.on('data', chunk => { log += chunk })
   const [line] = await Promise.race([once(child.stdout, 'data'), exit])
-  assert.match(String(line), /http:\/\/127\.0\.0\.1:\d+\//, log)
-  const port = Number(new URL(String(line).trim().split(/\s+/).at(-1)).port)
+  const url = String(line).trim().split(/\s+/).at(-1)
+  assert.match(url, /^http:\/\/127\.0\.0\.1:\d+\/$/, log)
+  const port = Number(new URL(url).port)
+  return {port, run, dataHome}
+}
+
+test('foreground CLI retries only an implicit busy port and advertises the actual URL', {timeout:10000}, async t => {
+  const blocker = createListener()
+  try {
+    blocker.listen(4687, host)
+    await once(blocker, 'listening')
+    t.after(() => blocker.close())
+  } catch (error) {
+    if (error.code !== 'EADDRINUSE') throw error
+  }
+
+  const {port, run} = await launchHome(t)
+  assert.notEqual(port, 4687)
+  assert.ok(JSON.parse((await get(port, '/boot.json')).body).home)
+  const opened = run('open', demo.file)
+  assert.equal(opened.status, 0, opened.stderr)
+  assert.ok(JSON.parse(opened.stdout).url.startsWith('http://127.0.0.1:'+port+'/#project='))
+
+  const conflict = run('--port', '4687')
+  assert.equal(conflict.status, 1)
+  assert.equal(JSON.parse(conflict.stderr).code, 'PORT_IN_USE')
+})
+
+test('CLI without a model serves an independent workbench with an on-demand example', {timeout:10000}, async t => {
+  const {port, run, dataHome} = await launchHome(t, '--port', '0')
   const boot=JSON.parse((await get(port,'/boot.json')).body)
   assert.ok(boot.home&&boot.recent.token)
   assert.equal(boot.sample,undefined)
-  const run=(...args)=>spawnSync(process.execPath,[cli,...args],{encoding:'utf8',env:{...process.env,MESHREVIEW_HOME:dataHome},timeout:4000})
   const opened=run('open',demo.file,'--parts',demo.parts)
   assert.equal(opened.status,0,opened.stderr)
   const result=JSON.parse(opened.stdout)
