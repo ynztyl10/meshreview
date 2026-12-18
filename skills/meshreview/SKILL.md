@@ -13,7 +13,7 @@ Set `MESHREVIEW_LANG=en` for English CLI help and MCP tools. Choose English in t
 
 ## 打开工作台
 
-工作目录选含 `bin/meshreview.mjs` 的包根。独立 Skill 包与本文件同级，源码或 npm 安装版从本文件向上两层。需要 Node.js 22+ 和支持 WebGL 2 的浏览器。CLI 可从其他目录用绝对路径调用，模型参数相对调用者的工作目录。
+工作目录选含 `bin/meshreview.mjs` 的包根。独立 Skill 包使用本文件所在目录，源码仓库从本文件向上两层。npm 包不含本文件。全局安装后可直接用 `meshreview` 代替 `node bin/meshreview.mjs`，省略 `--install`。需要 Node.js 22+ 和支持 WebGL 2 的浏览器。CLI 可从其他目录用绝对路径调用，模型参数相对调用者的工作目录。
 
 用户要求安装和启动时，在可信的独立包中按实际输入**只运行对应的一条**。文件名是示例。
 
@@ -23,7 +23,7 @@ node bin/meshreview.mjs start --install "model.glb"
 node bin/meshreview.mjs start --install "model.glb" --parts "parts.json"
 ```
 
-- 第一条返回 `mode=home`，首页可打开模型、继续上次审阅或体验内置九件相机。只有 GLB 时按网格节点只读检视。有匹配清单时可单件拆装、展开和勾选修改范围。用户指定模型时，确保 `sample=false` 并核对 `name`、`mode`、`count`。
+- 第一条返回 `mode=home`，首页可打开模型、继续上次审阅或体验内置九件相机。只有 GLB 时可检视和批注网格节点，批注不授予修改权限。有匹配清单时可单件拆装、展开和勾选修改范围。用户指定模型时，确保 `sample=false` 并核对 `name`、`mode`、`count`。
 - 需要复用首页服务时用 `node bin/meshreview.mjs open --install "model.glb"`，保留返回网址中的项目片段。pnpm 工程可用 `pnpm install --frozen-lockfile` 后执行 `pnpm start` 前台启动，或 `pnpm open "model.glb"` 获取模型链接。
 - 后台启动成功返回 JSON。把 `url` 原样发给用户，保留 `session`，无需自动打开浏览器。服务在运行命令的机器上监听 127.0.0.1。远程沙盒需要同端口转发，访问地址须保留 127.0.0.1 和服务实际端口。不要擅自开放外网。重复使用同一台时优先复用已确认的链接。
 - `--install` 在缺依赖且目录干净时用 npm 安装锁定依赖，安装需要缓存或网络。`node bin/meshreview.mjs doctor` 只检查环境。仅需安装时加 `--install`。缺 Node、包不完整、权限不足或网络失败时，指出具体条件。不要清空已有依赖、安装全局同名包或改用户配置。

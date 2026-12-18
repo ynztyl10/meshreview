@@ -1,7 +1,8 @@
 {
   "name": "meshreview",
-  "version": "0.3.0-alpha.1",
-  "description": "Local GLB inspection, spatial feedback and bounded model comparisons",
+  "version": "0.3.0-alpha.2",
+  "description": "Review GLB models locally, annotate parts and spot edits outside the agreed scope.",
+  "keywords": ["glb", "gltf", "3d", "model-review", "threejs", "mcp"],
   "type": "module",
   "engines": {
     "node": ">=22"
